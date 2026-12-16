@@ -1,0 +1,5 @@
+# Only overrides of detekt's defaults (buildUponDefaultConfig = true).
+style:
+  ReturnCount:
+    # Validation reads best as a chain of early returns (e.g. PacketCodec.parse).
+    max: 5
