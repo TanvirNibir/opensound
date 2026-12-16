@@ -18,7 +18,7 @@ Status: **done, with open questions** (2026-12-17)
 
 - [x] Every MVP action has at least one captured command and reply: connect, battery, ANC on, ambient on, ambient level, NC off, EQ presets, custom EQ, physical NC button.
 - [x] Every byte value used later can be traced to `docs/protocol-ult900n.md`.
-- [ ] Open questions answered. See below. Step 1 (codec) **doesn't depend on them**: framing, checksum, escaping and sequence/ACK are fully confirmed by all 656 frames. Step 2 (commands) needs questions 1–2.
+- [ ] Open questions answered. See below. Step 1 (codec) **doesn't depend on them**: framing, checksum, escaping and sequence/ACK are fully confirmed by all 656 frames. Step 2 (commands) works with raw preset ids and `v0…v5` values; only the EQ screen (Step 7) needs the names and slider mapping, which Step 3 settles.
 
 ## Open questions
 
