@@ -23,6 +23,7 @@ START, END, ESCAPE = 0x3E, 0x3C, 0x3D
 MAC = re.compile(rb"[0-9A-F]{2}(?::[0-9A-F]{2}){5}", re.I)
 
 # Action windows (capture-local time, HH:MM:SS.fff) for capture 2026-12-17, see docs/captures/README.md.
+# A tuple of pairs means several windows (to skip frames that carry device names).
 ACTIONS = {
     "connect": ("00:22:36.000", "00:22:36.780"),
     "read-state": ("00:22:41.180", "00:22:41.700"),
@@ -34,7 +35,10 @@ ACTIONS = {
     "eq-presets": ("00:23:14.900", "00:23:20.500"),
     "eq-custom": ("00:23:20.900", "00:23:22.800"),
     "nc-button": ("00:23:32.500", "00:23:32.700"),
+    "eq-preset-list": (("00:22:37.044", "00:22:37.047"), ("00:22:37.553", "00:22:37.557")),
 }
+# Printable strings allowed in fixtures; anything else (device or owner names, serials) fails the run.
+ALLOWED_TEXT = {b"ULT WEAR", b"2.1.0", b"00:00:00:00:00:00"}
 
 
 def unescape(body):
@@ -81,14 +85,20 @@ def main(capture, out_dir):
     ]
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    for name, (start, end) in ACTIONS.items():
-        lines = [f"{d} {redact(info).hex()}" for t, d, info in rows if start <= t <= end]
+    for name, windows in ACTIONS.items():
+        if isinstance(windows[0], str):
+            windows = (windows,)
+        start, end = windows[0][0], windows[-1][1]
+        lines = [f"{d} {redact(info).hex()}" for t, d, info in rows if any(s <= t <= e for s, e in windows)]
         assert lines, f"{name}: no frames in window"
         for line in lines:
             chunk = bytes.fromhex(line.split()[1])
             left = [m for m in MAC.findall(unescape(chunk)) if m != b"00:00:00:00:00:00"]
             assert not left, f"{name}: address left in {line}"
             assert all(checksum_ok(b) for b in split_frames(chunk)), f"{name}: bad checksum {line}"
+            for body in split_frames(chunk):
+                for text in re.findall(rb"[\x20-\x7e]{5,}", unescape(body)[6:-1]):
+                    assert text in ALLOWED_TEXT, f"{name}: unexpected text {text!r} in {line}"
         header = f"# {name} — WH-ULT900N fw 2.1.0, Sony Sound Connect, capture 2026-12-17 {start}–{end}\n"
         (out / f"{name}.txt").write_text(header + "\n".join(lines) + "\n")
         print(f"{name}: {len(lines)} lines")
