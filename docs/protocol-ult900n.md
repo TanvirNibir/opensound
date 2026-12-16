@@ -42,6 +42,7 @@ Payloads are shown without the frame wrapper.
 | `66 17` → `67 17 a b c d lvl` | `67 17 01 01 01 01 14` | Read noise control state (same layout as `68`) | read-state |
 | `68 17 a b c d lvl` | see below | Set noise control (phone → headset); headset ACKs, and confirms with `69` once the value is final | anc-on, ambient-on, ambient-level, nc-off |
 | `69 17 a b c d lvl` | | Noise control changed (headset → phone), also after the physical button | anc-on, nc-button |
+| `50 03 01` → `51 03 06 15 0a 0c (id 00)×12` | `51 03 … 00 00 10 00 11 00 … a2 00` | EQ preset ids the headset supports: `00 10 11 12 13 14 15 16 17 a0 a1 a2` (count `0x0c`; `06 15 0a` open) | eq-preset-list |
 | `56 03` → `57 03 …` | `57 03 13 02 06 01 07 09 07 05 02` | Read EQ. Fields open. | read-state |
 | `5a 03` → `5b 03 …` | `… 01 90 01 03 e8 01 09 c4 01 18 9c 01 3e 80` | EQ band centre frequencies, 16-bit big-endian: 400, 1000, 2500, 6300, 16000 Hz (5 bands) | read-state |
 | `58 03 id 02 00` | `58 03 14 02 00` | Select EQ preset `id` | eq-presets |
@@ -62,12 +63,25 @@ Observed: `a` = 0 while dragging / 1 final; `b` = 1 on / 0 off; `c` = 0 ANC / 1 
 
 ### EQ preset ids
 
-Tapped in this order: `14 15 16 17 a0 a1 a2 00`. `00` returns all-zero values (likely "Off"). **Open:** the preset names, and which of `v0…v5` is Clear Bass versus the five bands.
+The headset lists 12 ids (`eq-preset-list`). The owner tapped `14 15 16 17 a0 a1 a2 00` in that order. The first four match the owner's preset names in tap order:
+
+| id | Name | Evidence |
+| --- | --- | --- |
+| `14` | Bright | tap order + owner |
+| `15` | Excited | tap order + owner |
+| `16` | Mellow | tap order + owner |
+| `17` | Relaxed | tap order + owner |
+| `00` | open (all values `0x0a`, likely Off) | |
+| `10 11 12 13 a0 a1 a2` | open | owner listed Vocal, Treble Boost, Custom, but 4 ids followed Relaxed |
+
+**Open:** the remaining names, and which of `v0…v5` is Clear Bass versus the five bands. The owner moved Clear Bass and one band down and then up. The capture shows `v3` going `0a → 08 → 13`, and byte 3 of `58 03 00 …` going `02 → 01`.
 
 ## Open questions
 
-1. Preset names for ids `14 15 16 17 a0 a1 a2 00` (the order the owner tapped them in the app).
-2. Which slider moved in the custom EQ change (`v3` went `0a → 08 → 13`), to map `v0…v5` to Clear Bass + 400…16000 Hz.
+1. Names for preset ids `00 10 11 12 13 a0 a1 a2`.
+2. Map `v0…v5` to Clear Bass + 400…16000 Hz.
+
+Questions 1–2 get settled in Step 3. Its debug screen sends only the `58 03 id 02 00` command already seen in the capture, with ids the headset itself lists, and the owner reads what Sony Sound Connect then shows. Re-capturing isn't reliable on this phone, which logs only about 30 s of headset traffic after connecting (seen 2026-12-17).
 3. Meaning of the handshake reply `01 00 03 00 20 02 00 00` (protocol version?).
 4. Noise control byte `d` (always `01`; wind-noise or voice-passthrough flag?).
 5. Battery trailing byte.

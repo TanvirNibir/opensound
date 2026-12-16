@@ -13,9 +13,9 @@ Ground truth for the protocol: what Sony Sound Connect actually sends to and rec
 
 The normal "Bluetooth HCI snoop log" + bug report route leaves the packet data out on ColorOS. What worked:
 
-1. Developer options → **Enable Bluetooth HCI snoop log** → Enabled, then turn Bluetooth off and on.
-2. Do the actions in Sony Sound Connect.
-3. **Turn Bluetooth off.** The log is only written to disk at this point.
+1. Developer options → **Enable Bluetooth HCI snoop log** → Enabled, **and** dial `*#800#` → start a **Bluetooth** recording. With the Developer option alone, the files hold only the 16-byte header.
+2. Connect the headset, then do the actions **within about 30 s**. The OnePlus logger stops recording the headset's traffic after that while staying connected (seen 2026-12-17; the cause is unknown).
+3. Restart Bluetooth fully. Plain off/on leaves the low-energy part running. What worked: `adb shell settings put global ble_scan_always_enabled 0`, `adb shell cmd bluetooth_manager disable`, wait for `OFF`, `enable`, then restore the setting. The phone's own log cache deletes finished files soon after, so take the bug report right away.
 4. `adb bugreport` and take the newest `FS/data/misc/bluetooth/logs/bthci/CsLog_*/BT_HCI_*.cfa`. It's a standard btsnoop file.
 5. `tools/btsnoop_rfcomm.py FILE` lists the RFCOMM frames, and `tools/make_fixtures.py` writes the fixtures (edit its `ACTIONS` time windows for a new capture).
 

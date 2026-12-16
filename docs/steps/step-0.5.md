@@ -18,9 +18,8 @@ Status: **done, with open questions** (2026-12-17)
 
 - [x] Every MVP action has at least one captured command and reply: connect, battery, ANC on, ambient on, ambient level, NC off, EQ presets, custom EQ, physical NC button.
 - [x] Every byte value used later can be traced to `docs/protocol-ult900n.md`.
-- [ ] Open questions answered. See below. Step 1 (codec) **doesn't depend on them**: framing, checksum, escaping and sequence/ACK are fully confirmed by all 656 frames. Step 2 (commands) needs questions 1–2.
+- [ ] Open questions answered. See below. Step 1 (codec) **doesn't depend on them**: framing, checksum, escaping and sequence/ACK are fully confirmed by all 656 frames. Step 2 (commands) works with raw preset ids and `v0…v5` values; only the EQ screen (Step 7) needs the names and slider mapping, which Step 3 settles.
 
-## Open questions for the owner
+## Open questions
 
-1. In Sony Sound Connect, what are the EQ preset names, in the order you tapped them? (8 presets, ids `14 15 16 17 a0 a1 a2 00`.)
-2. In the custom EQ change, which slider did you move (Clear Bass or a band, and which way)?
+Partly answered by the owner (2026-12-17): ids `14 15 16 17` = Bright, Excited, Mellow, Relaxed. The rest of the preset names and the Clear Bass/band mapping move to Step 3 (see `docs/protocol-ult900n.md`). Three re-capture attempts failed because of the OnePlus logger (header-only files unless `*#800#` is recording, and only about 30 s of headset traffic after connecting).
