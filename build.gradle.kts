@@ -14,6 +14,7 @@ subprojects {
     apply(plugin = "io.gitlab.arturbosch.detekt")
     extensions.configure<io.gitlab.arturbosch.detekt.extensions.DetektExtension> {
         buildUponDefaultConfig = true
+        config.setFrom(rootProject.file("config/detekt/detekt.yml"))
         // Default source set covers src/main only; KMP code lives in src/<sourceSet>/kotlin.
         source.setFrom(fileTree("src") { include("**/*.kt") })
     }
