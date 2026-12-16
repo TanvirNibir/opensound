@@ -3,6 +3,7 @@ package io.github.tanvirnibir.opensound.protocol
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -75,6 +76,27 @@ class PacketCodecTest {
         val results =
             codec.decode(encoded.copyOfRange(0, split)) + codec.decode(encoded.copyOfRange(split, encoded.size))
         assertEquals(listOf(Packet(PacketType.DATA, 0, hex("3c"))), ok(results))
+    }
+
+    @Test
+    fun reportsFrameCutOffByNewStartMarker() {
+        val results = PacketCodec().decode(hex("3e0c0100") + batteryRequest)
+        assertEquals(DecodeError.TRUNCATED, assertIs<DecodeResult.Corrupt>(results[0]).error)
+        assertIs<DecodeResult.Decoded>(results[1])
+    }
+
+    @Test
+    fun dropsOversizedFrameWithoutEndMarker() {
+        val codec = PacketCodec()
+        val results = codec.decode(byteArrayOf(0x3e) + ByteArray(10_000) { 0x01 }) + codec.decode(batteryRequest)
+        assertEquals(DecodeError.TRUNCATED, assertIs<DecodeResult.Corrupt>(results[0]).error)
+        assertIs<DecodeResult.Decoded>(results.last())
+    }
+
+    @Test
+    fun rejectsOutOfRangeHeaderValues() {
+        assertFailsWith<IllegalArgumentException> { Packet(0x10c, 0, ByteArray(0)) }
+        assertFailsWith<IllegalArgumentException> { Packet(PacketType.DATA, -1, ByteArray(0)) }
     }
 
     @Test

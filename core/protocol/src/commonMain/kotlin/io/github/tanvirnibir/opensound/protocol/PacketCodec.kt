@@ -9,6 +9,9 @@ private const val LENGTH_START = 2 // header: type, seq, then the length field
 private const val LENGTH_BYTES = 4 // big-endian
 private const val HEADER_SIZE = LENGTH_START + LENGTH_BYTES
 private const val BITS_PER_BYTE = 8
+
+// Largest captured frame is 247 bytes between markers; a buffer past this means a lost end marker.
+private const val MAX_FRAME_BYTES = 4096
 private const val BYTE_MASK = 0xff
 
 /** Why a received frame was rejected. */
@@ -21,6 +24,9 @@ enum class DecodeError {
 
     /** Escape byte not followed by a valid escaped byte. */
     BAD_ESCAPE,
+
+    /** A new start marker, or more than the maximum frame size, arrived before the end marker. */
+    TRUNCATED,
 }
 
 /** Result of decoding one frame. */
@@ -71,12 +77,18 @@ class PacketCodec {
         for (b in bytes) {
             when {
                 b == START -> {
+                    if (inFrame) results += DecodeResult.Corrupt(DecodeError.TRUNCATED, buffer.toByteArray())
                     buffer.clear()
                     inFrame = true
                 }
                 !inFrame -> Unit
                 b == END -> {
                     results += parse(buffer.toByteArray())
+                    buffer.clear()
+                    inFrame = false
+                }
+                buffer.size == MAX_FRAME_BYTES -> {
+                    results += DecodeResult.Corrupt(DecodeError.TRUNCATED, buffer.toByteArray())
                     buffer.clear()
                     inFrame = false
                 }

@@ -11,6 +11,10 @@ class Packet(
     val seq: Int,
     val payload: ByteArray,
 ) {
+    init {
+        require(type in 0..BYTE_MAX && seq in 0..BYTE_MAX) { "type and seq must be 0..255, got $type, $seq" }
+    }
+
     override fun equals(other: Any?): Boolean =
         other is Packet && type == other.type && seq == other.seq && payload.contentEquals(other.payload)
 
@@ -20,6 +24,8 @@ class Packet(
     override fun toString(): String =
         "Packet(type=0x${type.toByte().toHexString()}, seq=$seq, payload=${payload.toHexString()})"
 }
+
+private const val BYTE_MAX = 0xff
 
 /** Frame types seen in the capture (docs/protocol-ult900n.md#framing). */
 object PacketType {
