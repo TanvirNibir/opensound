@@ -20,7 +20,7 @@ import btsnoop_rfcomm as bt  # noqa: E402
 # RFCOMM DLCI of the Sony service 956c7b26-d49a-4ba8-b03f-b17d393cb6e2 (SDP: server channel 18).
 SONY_DLCI = 36
 START, END, ESCAPE = 0x3E, 0x3C, 0x3D
-MAC = re.compile(rb"[0-9A-F]{2}(?::[0-9A-F]{2}){5}")
+MAC = re.compile(rb"[0-9A-F]{2}(?::[0-9A-F]{2}){5}", re.I)
 
 # Action windows (capture-local time, HH:MM:SS.fff) for capture 2026-12-17, see docs/captures/README.md.
 ACTIONS = {
