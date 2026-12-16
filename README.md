@@ -28,4 +28,4 @@ More modules arrive with the steps that need them (see [PLAN.md](PLAN.md)).
 
 ## License
 
-MIT
+[MIT](LICENSE)
