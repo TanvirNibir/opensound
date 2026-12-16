@@ -58,7 +58,7 @@ No logic yet, so no unit tests. Real tests start in Step 1. `./gradlew check` ru
 - [x] `./gradlew build` green locally, Android Lint "No issues found".
 - [x] Desktop app shows "Hello OpenSound" (macOS, verified by screenshot).
 - [x] Android app shows "Hello OpenSound" (Pixel 10a emulator, API 37, verified by screenshot).
-- [ ] CI green on the `step-0` PR.
+- [x] CI green on the `step-0` PR (`./gradlew build` on ubuntu-latest).
 
 ## You test
 
