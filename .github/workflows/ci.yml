@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -16,5 +19,5 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
-      # build + unit tests + ktlint + detekt + Android Lint
-      - run: ./gradlew check
+      # build = assemble (APK, desktop jar) + check (tests, ktlint, detekt, Android Lint)
+      - run: ./gradlew build

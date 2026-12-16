@@ -22,6 +22,15 @@ Status: **done** (2026-12-16)
 | `targetSdk` | 37 | Latest stable API level |
 | Desktop Compose deps | `material3` only (no `compose.desktop.currentOs`) | `currentOs` is deprecated in CMP 1.13.0; the plugin's message says the artifacts now ship binaries for every desktop OS |
 
+## New dependencies
+
+| Dependency | Why |
+| --- | --- |
+| `androidx.activity:activity-compose` | `setContent {}` for the Android Compose entry point |
+| `org.jetbrains.compose.material3:material3` | Material 3 UI on Android and desktop (pulls in ui + foundation) |
+| `org.jetbrains.kotlin:kotlin-test` (core/protocol `commonTest`) | Test framework for the codec tests from Step 1 |
+| ktlint Gradle plugin, detekt | Lint/format gates required by PLAN.md |
+
 ## Verified facts
 
 | Fact | Value | Source (checked 2026-12-16) |
@@ -46,7 +55,7 @@ No logic yet, so no unit tests. Real tests start in Step 1. `./gradlew check` ru
 
 ## Done when
 
-- [x] `./gradlew check` green locally, Android Lint "No issues found".
+- [x] `./gradlew build` green locally, Android Lint "No issues found".
 - [x] Desktop app shows "Hello OpenSound" (macOS, verified by screenshot).
 - [x] Android app shows "Hello OpenSound" (Pixel 10a emulator, API 37, verified by screenshot).
 - [ ] CI green on the `step-0` PR.
