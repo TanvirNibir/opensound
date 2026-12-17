@@ -1,6 +1,6 @@
 # Step 3 — Android transport and debug screen
 
-Status: **code done, hardware test pending** (2026-12-17)
+Status: **done** (2026-12-17)
 
 ## What was built
 
@@ -55,4 +55,16 @@ A fresh reviewer found three issues, all fixed:
 ## Done when
 
 - [x] Unit tests pass with a mocked socket.
-- [ ] **You test:** connect to the WH-ULT900N and read the real battery. The hex log is saved to `docs/captures/` as a fixture.
+- [x] **You test:** connected to the WH-ULT900N and read the real battery. The hex log is saved as `docs/captures/ult900n/opensound-debug-session.txt`, and `CaptureFixturesTest` round-trips it.
+
+## Hardware result (2026-12-17)
+
+- RFCOMM connected to the service UUID right after Sony Sound Connect was force-stopped.
+- Every command got its ACK and the captured reply layout:
+  - battery `23 00 54 00` (84 %)
+  - model `ULT WEAR`
+  - firmware `2.1.0`
+  - preset list `00 10 … a2`
+  - Get EQ on `a1`
+- Each preset set got a `59` reply with that preset's values. `00` returned all `0a` (flat).
+- The headset accepted a new command before ACKing the previous one, so it tolerated our unqueued sends. Step 4 still waits for each ACK.
