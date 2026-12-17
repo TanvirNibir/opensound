@@ -1,0 +1,214 @@
+package io.github.tanvirnibir.opensound.device
+
+import io.github.tanvirnibir.opensound.protocol.Command
+import io.github.tanvirnibir.opensound.protocol.DecodeResult
+import io.github.tanvirnibir.opensound.protocol.Event
+import io.github.tanvirnibir.opensound.protocol.NoiseControl
+import io.github.tanvirnibir.opensound.protocol.Packet
+import io.github.tanvirnibir.opensound.protocol.PacketCodec
+import io.github.tanvirnibir.opensound.protocol.PacketType
+import io.github.tanvirnibir.opensound.transport.Transport
+import io.github.tanvirnibir.opensound.transport.TransportError
+import io.github.tanvirnibir.opensound.transport.TransportException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** Whether the session currently has a working link. */
+enum class ConnectionState { DISCONNECTED, CONNECTING, CONNECTED }
+
+/** Everything known about the headset. Values keep their last known value while disconnected. */
+data class DeviceState(
+    val connection: ConnectionState = ConnectionState.DISCONNECTED,
+    /** Why the last connection failed or dropped; cleared on connect. */
+    val lastError: TransportError? = null,
+    val model: String? = null,
+    val firmware: String? = null,
+    val battery: Int? = null,
+    val noise: NoiseControl? = null,
+    val eqPresetIds: List<Int> = emptyList(),
+    val eqPresetId: Int? = null,
+    val eqValues: List<Int> = emptyList(),
+)
+
+// What Sony Sound Connect asks right after connecting (docs/captures/ult900n/connect.txt).
+private val CONNECT_QUERIES =
+    listOf(
+        Command.Init,
+        Command.GetModelName,
+        Command.GetFirmwareVersion,
+        Command.GetBattery,
+        Command.GetNoiseControl,
+        Command.GetEqPresets,
+        Command.GetEq,
+    )
+
+private val MAX_BACKOFF = 30.seconds
+private const val BACKOFF_DOUBLINGS = 5
+
+/**
+ * One headset connection. A single reader coroutine handles ACKs, replies and notifications;
+ * commands go through a [Channel] so only one is in flight, each retried [retries] times after
+ * [ackTimeout] without its ACK (docs/protocol-ult900n.md#framing). Reconnects with exponential backoff
+ * until [close]. A command that gets no ACK after all retries drops the link, which then reconnects.
+ */
+class DeviceSession(
+    private val scope: CoroutineScope,
+    private val ackTimeout: Duration = 1.seconds,
+    private val retries: Int = 2,
+    private val openTransport: () -> Transport,
+) {
+    private class Request(
+        val command: Command,
+    ) {
+        val done = CompletableDeferred<Boolean>()
+    }
+
+    private val mutableState = MutableStateFlow(DeviceState())
+    private val requests = Channel<Request>(Channel.UNLIMITED)
+    private var job: Job? = null
+
+    /** The headset as last reported. */
+    val state: StateFlow<DeviceState> = mutableState.asStateFlow()
+
+    /** Starts connecting; does nothing if already started. */
+    fun start() {
+        if (job == null) job = scope.launch { connectForever() }
+    }
+
+    /** Disconnects and stops reconnecting. */
+    fun close() {
+        job?.cancel()
+        job = null
+    }
+
+    /**
+     * Sends [command] after any queued ones. Returns true once the headset ACKs it; false if not
+     * connected, the link drops, or no ACK arrives after all retries.
+     */
+    suspend fun send(command: Command): Boolean {
+        if (state.value.connection != ConnectionState.CONNECTED) return false
+        val request = Request(command)
+        requests.send(request)
+        return request.done.await()
+    }
+
+    private suspend fun connectForever() {
+        var failures = 0
+        while (true) {
+            mutableState.update { it.copy(connection = ConnectionState.CONNECTING) }
+            val transport = openTransport()
+            try {
+                transport.connect()
+                failures = 0
+                failQueued() // sent while disconnected; don't replay stale commands on a new link
+                mutableState.update { it.copy(connection = ConnectionState.CONNECTED, lastError = null) }
+                converse(transport)
+            } catch (e: TransportException) {
+                failures++
+                mutableState.update { it.copy(lastError = e.error) }
+            } finally {
+                transport.close()
+                mutableState.update { it.copy(connection = ConnectionState.DISCONNECTED) }
+                failQueued()
+            }
+            delay(backoff(failures))
+        }
+    }
+
+    // 1 s, 2 s, 4 s … up to 30 s; failures is at least 1 here.
+    private fun backoff(failures: Int): Duration =
+        minOf(MAX_BACKOFF, 1.seconds * (1 shl (failures - 1).coerceIn(0, BACKOFF_DOUBLINGS)))
+
+    private fun failQueued() {
+        while (true) {
+            val request = requests.tryReceive().getOrNull() ?: return
+            request.done.complete(false)
+        }
+    }
+
+    // Runs until the link drops (reader throws) or a command goes unACKed; always ends by throwing.
+    private suspend fun converse(transport: Transport): Unit =
+        coroutineScope {
+            val codec = PacketCodec()
+            val acks = Channel<Int>(Channel.UNLIMITED)
+            launch { read(transport, acks) }
+
+            var seq = 0
+
+            suspend fun exchange(command: Command): Boolean {
+                val frame = codec.encode(Packet(PacketType.DATA, seq, command.payload))
+                repeat(1 + retries) {
+                    // Drop late ACKs of an earlier retry so they can't confirm this frame.
+                    while (acks.tryReceive().isSuccess) continue
+                    transport.send(frame)
+                    val acked = withTimeoutOrNull(ackTimeout) { while (acks.receive() != 1 - seq) continue }
+                    if (acked != null) {
+                        seq = 1 - seq
+                        return true
+                    }
+                }
+                return false
+            }
+
+            for (command in CONNECT_QUERIES) {
+                if (!exchange(command)) throw TransportException(TransportError.DISCONNECTED)
+            }
+            for (request in requests) {
+                var acked = false
+                try {
+                    acked = exchange(request.command)
+                } finally {
+                    request.done.complete(acked)
+                }
+                if (!acked) throw TransportException(TransportError.DISCONNECTED)
+                val command = request.command
+                // The headset only ACKs a noise change; a 69 isn't guaranteed (docs/protocol-ult900n.md).
+                if (command is Command.SetNoiseControl) mutableState.update { it.copy(noise = command.state) }
+            }
+        }
+
+    private suspend fun read(
+        transport: Transport,
+        acks: Channel<Int>,
+    ) {
+        val decoder = PacketCodec()
+        val encoder = PacketCodec()
+        transport.incoming.collect { bytes ->
+            for (result in decoder.decode(bytes)) {
+                // Corrupt frames get no ACK, so the headset sends them again.
+                val packet = (result as? DecodeResult.Decoded)?.packet ?: continue
+                if (packet.type == PacketType.ACK) {
+                    acks.send(packet.seq)
+                } else {
+                    transport.send(encoder.encode(Packet(PacketType.ACK, 1 - packet.seq, ByteArray(0))))
+                    apply(Event.parse(packet.payload))
+                }
+            }
+        }
+    }
+
+    private fun apply(event: Event) =
+        mutableState.update { s ->
+            when (event) {
+                is Event.ModelName -> s.copy(model = event.name)
+                is Event.FirmwareVersion -> s.copy(firmware = event.version)
+                is Event.Battery -> s.copy(battery = event.level)
+                is Event.NoiseControlChanged -> s.copy(noise = event.state)
+                is Event.EqPresets -> s.copy(eqPresetIds = event.ids)
+                is Event.EqChanged -> s.copy(eqPresetId = event.presetId, eqValues = event.values)
+                else -> s
+            }
+        }
+}

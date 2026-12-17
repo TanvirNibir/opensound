@@ -5,6 +5,14 @@ naming:
     ignoreAnnotated: ['Composable']
 
 style:
+  MagicNumber:
+    # detekt defaults plus core/testing (test doubles only) and AGP's androidHostTest.
+    excludes: ['**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidHostTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**', '**/core/testing/**']
   ReturnCount:
     # Validation reads best as a chain of early returns (e.g. PacketCodec.parse).
     max: 5
+
+complexity:
+  TooManyFunctions:
+    # detekt defaults plus core/testing (test doubles only) and AGP's androidHostTest.
+    excludes: ['**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidHostTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**', '**/core/testing/**']

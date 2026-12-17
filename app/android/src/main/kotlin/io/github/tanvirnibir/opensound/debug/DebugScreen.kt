@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,13 +33,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import io.github.tanvirnibir.opensound.device.DeviceSession
 import io.github.tanvirnibir.opensound.protocol.Command
-import io.github.tanvirnibir.opensound.protocol.Event
+import io.github.tanvirnibir.opensound.protocol.NoiseControl
 import io.github.tanvirnibir.opensound.transport.rfcommTransport
+import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
+
+private const val AMBIENT_MAX = 20 // docs/protocol-ult900n.md: ambient level 1–20
+private const val TOGGLES = 20
 
 /**
- * Debug screen: paired devices, connect, raw commands and a live log.
- * Every frame is also in logcat (tag OpenSound).
+ * Debug screen: paired devices, connect, DeviceState, a few commands and their results.
+ * Every frame is also in logcat as hex (tag OpenSound).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -47,17 +54,16 @@ fun DebugScreen() {
     var granted by remember { mutableStateOf(hasConnectPermission(context)) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     val log = remember { mutableStateListOf<String>() }
-    val presetIds = remember { mutableStateListOf<Int>() }
     val scope = rememberCoroutineScope()
-    var link by remember { mutableStateOf<DebugLink?>(null) }
-    DisposableEffect(link) {
-        val opened = link // capture: by onDispose time `link` already holds the next value
+    var session by remember { mutableStateOf<DeviceSession?>(null) }
+    DisposableEffect(session) {
+        val opened = session // capture: by onDispose time `session` already holds the next value
         onDispose { opened?.close() }
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("OpenSound debug", style = MaterialTheme.typography.titleLarge)
-        val current = link
+        val current = session
         when {
             // granted is always true below API 31 (no runtime permission there).
             !granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
@@ -68,18 +74,20 @@ fun DebugScreen() {
                 pairedDevices(context).forEach { (name, device) ->
                     OutlinedButton(onClick = {
                         log.clear()
-                        link =
-                            DebugLink(rfcommTransport(device), scope, onLog = { log.add(0, it) }) { event ->
-                                if (event is Event.EqPresets) {
-                                    presetIds.apply {
-                                        clear()
-                                        addAll(event.ids)
-                                    }
-                                }
-                            }.also { it.start() }
+                        session = DeviceSession(scope) { rfcommTransport(device) }.also { it.start() }
                     }) { Text("Connect $name") }
                 }
-            else -> Controls(current, presetIds) { link = null }
+            else -> {
+                val state by current.state.collectAsState()
+                Text(state.toString(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                Controls(state.eqPresetIds, onDisconnect = { session = null }) { commands ->
+                    scope.launch {
+                        val start = TimeSource.Monotonic.markNow()
+                        val failed = commands.count { !current.send(it) }
+                        log.add(0, "${commands.first()} ×${commands.size}: $failed failed, ${start.elapsedNow()}")
+                    }
+                }
+            }
         }
         LazyColumn {
             items(log) { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
@@ -90,23 +98,25 @@ fun DebugScreen() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Controls(
-    link: DebugLink,
     presetIds: List<Int>,
     onDisconnect: () -> Unit,
+    send: (List<Command>) -> Unit,
 ) {
+    val anc = Command.SetNoiseControl(NoiseControl(enabled = true, ambient = false, ambientLevel = AMBIENT_MAX))
+    val ambient = Command.SetNoiseControl(NoiseControl(enabled = true, ambient = true, ambientLevel = AMBIENT_MAX))
+    val off = Command.SetNoiseControl(NoiseControl(enabled = false, ambient = false, ambientLevel = AMBIENT_MAX))
     FlowRow {
-        Button(onClick = { link.send(Command.Init) }) { Text("Init") }
-        Button(onClick = { link.send(Command.GetBattery) }) { Text("Battery") }
-        Button(onClick = { link.send(Command.GetModelName) }) { Text("Model") }
-        Button(onClick = { link.send(Command.GetFirmwareVersion) }) { Text("Firmware") }
-        Button(onClick = { link.send(Command.GetEqPresets) }) { Text("EQ presets") }
-        Button(onClick = { link.send(Command.GetEq) }) { Text("Get EQ") }
+        Button(onClick = { send(listOf(anc)) }) { Text("ANC") }
+        Button(onClick = { send(listOf(ambient)) }) { Text("Ambient") }
+        Button(onClick = { send(listOf(off)) }) { Text("Off") }
+        // Step 4 hardware test: 20 alternating ANC/ambient changes, back to back.
+        Button(onClick = { send(List(TOGGLES) { if (it % 2 == 0) ambient else anc }) }) { Text("Toggle ×$TOGGLES") }
+        Button(onClick = { send(listOf(Command.GetBattery)) }) { Text("Battery") }
         OutlinedButton(onClick = onDisconnect) { Text("Disconnect") }
     }
-    Text("Set EQ preset (tap \"EQ presets\" first):")
     FlowRow {
         presetIds.forEach { id ->
-            OutlinedButton(onClick = { link.send(Command.SetEqPreset(id)) }) { Text("%02x".format(id)) }
+            OutlinedButton(onClick = { send(listOf(Command.SetEqPreset(id))) }) { Text("%02x".format(id)) }
         }
     }
 }
