@@ -25,6 +25,15 @@ Status: **done** (2026-12-17), no hardware test in this step
 - **DataStore moves to the step that first reads it.** Last device goes to Step 6 (device picker); saved EQ presets go to Step 7. Storing values nothing reads yet would be guesswork.
 - **No Koin yet.** The object graph is three objects, wired by hand in the app. Add DI when manual wiring starts to hurt.
 
+## Review
+
+A fresh reviewer confirmed the noise-mode mapping and profile values against the captures, and found four issues, all fixed:
+
+1. **Crash right after connecting.** A preset tap before the preset list arrived hit `require` and crashed the app. It now returns the new `DeviceError.NotReady`.
+2. **Invented bytes.** With noise state not yet known, a fallback sent bytes that were never captured. It now returns `NotReady` instead.
+3. **Stale values after reconnect.** The previous link's model, noise and presets survived a reconnect. `DeviceSession` now starts each link with a fresh `DeviceState`.
+4. **Weak preview test.** The test couldn't catch a wrong preview flag. It now asserts the exact sent payload `68 17 00 01 01 01 05`.
+
 ## Tests
 
 `HeadsetTest` (7, FakeHeadset + FakeTransport + DeviceSession):

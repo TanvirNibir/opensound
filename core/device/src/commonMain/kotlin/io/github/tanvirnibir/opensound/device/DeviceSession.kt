@@ -37,6 +37,9 @@ sealed interface DeviceError {
     /** The link dropped while the command was in flight. */
     data object LinkLost : DeviceError
 
+    /** Connected, but the headset hasn't reported the value this needs yet (connect queries still running). */
+    data object NotReady : DeviceError
+
     /** Connected, but OpenSound has no profile for this model yet. */
     data object UnsupportedModel : DeviceError
 }
@@ -134,7 +137,8 @@ class DeviceSession(
                 transport = openTransport().also { current = it }
                 transport.connect()
                 failQueued() // sent while disconnected; don't replay stale commands on a new link
-                mutableState.update { it.copy(connection = ConnectionState.CONNECTED, lastError = null) }
+                // Fresh link: forget the previous link's values so nothing is checked against stale state.
+                mutableState.value = DeviceState(connection = ConnectionState.CONNECTED)
                 converse(transport)
             } catch (e: TransportException) {
                 failures++

@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HeadsetTest {
@@ -85,6 +86,8 @@ class HeadsetTest {
             assertNull(headset.setEqPreset(0x15))
             assertEquals(0x15, fake.eqPresetId)
             assertNull(headset.previewAmbientLevel(5))
+            val preview = byteArrayOf(0x68, 0x17, 0x00, 0x01, 0x01, 0x01, 0x05) // a = 00: not final
+            assertTrue(links.last().sent.any { it.size > 9 && it.copyOfRange(7, it.size - 2).contentEquals(preview) })
             val custom = listOf(10, 12, 8, 10, 20, 0)
             assertNull(headset.setCustomEq(custom))
             assertEquals(custom, fake.eqValues[0xa0])

@@ -24,8 +24,8 @@ class Headset(
         val profile = current.profile ?: return current.noProfileError()
         if (mode is NoiseMode.Ambient) require(mode.level in profile.ambientLevels) { "ambient level ${mode.level}" }
         if (mode == NoiseMode.Anc) require(profile.hasAnc) { "${profile.model} has no ANC" }
-        val wire = mode.toNoiseControl(current.noise ?: NoiseControl(enabled = true, ambient = false, ambientLevel = 1))
-        return session.send(Command.SetNoiseControl(wire))
+        val noise = current.noise ?: return DeviceError.NotReady // never invent noise bytes
+        return session.send(Command.SetNoiseControl(mode.toNoiseControl(noise)))
     }
 
     /**
@@ -42,6 +42,7 @@ class Headset(
     suspend fun setEqPreset(id: Int): DeviceError? {
         val current = state.value
         if (current.profile == null) return current.noProfileError()
+        if (current.eqPresetIds.isEmpty()) return DeviceError.NotReady
         require(id in current.eqPresetIds) { "preset $id not offered by the headset" }
         return session.send(Command.SetEqPreset(id))
     }
