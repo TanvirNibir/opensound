@@ -44,6 +44,14 @@ Status: **code done, hardware test pending** (2026-12-17)
 
 It caught a real bug: with `flowOn`, a read error dropped the last chunk read before the link went down. Reads now run on IO and emit in the collector's context, in order.
 
+## Review
+
+A fresh reviewer found three issues, all fixed:
+
+1. **Crash with Bluetooth off.** Creating the socket threw a plain `IOException` on the main thread. The socket is now created inside `connect()`, so the error comes back as `CONNECT_FAILED`.
+2. **Frames could go out of order.** Concurrent sends, such as a command and an ACK, could interleave on the socket. Writes now go through a `Mutex` in `SocketTransport.send`.
+3. **A failed send used up a seq.** `DebugLink` now flips seq only after a successful send.
+
 ## Done when
 
 - [x] Unit tests pass with a mocked socket.

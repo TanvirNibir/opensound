@@ -41,10 +41,9 @@ class DebugLink(
     /** Sends [command] with the next sequence number. */
     fun send(command: Command) =
         scope.launch {
-            val sent = seq
-            seq = 1 - seq
             try {
-                transport.send(encoder.encode(Packet(PacketType.DATA, sent, command.payload)))
+                transport.send(encoder.encode(Packet(PacketType.DATA, seq, command.payload)))
+                seq = 1 - seq // only after a successful send, so a failed one doesn't use up a number
                 onLog("sent $command")
             } catch (e: TransportException) {
                 onLog("send failed: ${e.error}")

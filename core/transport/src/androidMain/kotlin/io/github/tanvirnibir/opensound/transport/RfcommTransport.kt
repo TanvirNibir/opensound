@@ -2,6 +2,7 @@ package io.github.tanvirnibir.opensound.transport
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothSocket
 import android.util.Log
 import java.util.UUID
 
@@ -16,17 +17,26 @@ private const val LOG_TAG = "OpenSound"
  * BluetoothSocket.connect requires it (Android SDK source, @RequiresBluetoothConnectPermission).
  */
 fun rfcommTransport(device: BluetoothDevice): Transport {
-    val socket = device.createRfcommSocketToServiceRecord(SONY_SERVICE_UUID)
     val streams =
         object : StreamSocket {
+            @Volatile private var socket: BluetoothSocket? = null
+
+            // Created here, not up front: with Bluetooth off it throws IOException,
+            // which SocketTransport.connect maps to CONNECT_FAILED.
             @SuppressLint("MissingPermission") // documented precondition above; callers check it
-            override fun connect() = socket.connect()
+            override fun connect() {
+                val created = device.createRfcommSocketToServiceRecord(SONY_SERVICE_UUID)
+                socket = created
+                created.connect()
+            }
 
-            override val inputStream get() = socket.inputStream
+            override val inputStream get() = checkNotNull(socket) { "not connected" }.inputStream
 
-            override val outputStream get() = socket.outputStream
+            override val outputStream get() = checkNotNull(socket) { "not connected" }.outputStream
 
-            override fun close() = socket.close()
+            override fun close() {
+                socket?.close()
+            }
         }
     return SocketTransport(streams) { Log.d(LOG_TAG, it) }
 }

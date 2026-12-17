@@ -3,6 +3,8 @@ package io.github.tanvirnibir.opensound.transport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.IOException
@@ -29,6 +31,9 @@ class SocketTransport(
     private val log: (String) -> Unit = {},
 ) : Transport {
     @Volatile private var connected = false
+
+    // One write at a time: concurrent sends (command + ACK) must reach the socket whole and in order.
+    private val writeLock = Mutex()
 
     override suspend fun connect() =
         withContext(Dispatchers.IO) {
@@ -69,8 +74,10 @@ class SocketTransport(
         withContext(Dispatchers.IO) {
             if (!connected) throw TransportException(TransportError.NOT_CONNECTED)
             try {
-                socket.outputStream.write(bytes)
-                socket.outputStream.flush()
+                writeLock.withLock {
+                    socket.outputStream.write(bytes)
+                    socket.outputStream.flush()
+                }
                 log("out ${bytes.toHexString()}")
             } catch (e: IOException) {
                 throw TransportException(TransportError.DISCONNECTED, e)
