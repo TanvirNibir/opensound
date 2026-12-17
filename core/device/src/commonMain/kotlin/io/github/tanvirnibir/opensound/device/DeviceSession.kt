@@ -36,6 +36,9 @@ sealed interface DeviceError {
 
     /** The link dropped while the command was in flight. */
     data object LinkLost : DeviceError
+
+    /** Connected, but OpenSound has no profile for this model yet. */
+    data object UnsupportedModel : DeviceError
 }
 
 /** Whether the session currently has a working link. */

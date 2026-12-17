@@ -13,6 +13,7 @@ import io.github.tanvirnibir.opensound.protocol.PacketType
  * Set [responding] = false to simulate a headset that stops answering (timeouts).
  */
 class FakeHeadset {
+    var model = "ULT WEAR"
     var battery = 90
     var noise = NoiseControl(enabled = true, ambient = true, ambientLevel = 20)
     var eqPresetId = 0x14
@@ -67,7 +68,7 @@ class FakeHeadset {
             0x00 -> hex("0100030020020000")
             0x04 ->
                 when (p[1].toInt()) {
-                    0x01 -> info(0x01, "ULT WEAR")
+                    0x01 -> info(0x01, model)
                     0x02 -> info(0x02, "2.1.0")
                     else -> null
                 }
