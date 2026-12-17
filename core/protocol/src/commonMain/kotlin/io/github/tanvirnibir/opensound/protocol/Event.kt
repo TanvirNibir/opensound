@@ -21,6 +21,7 @@ private const val ENTRY_PAIR = 2
 private const val ENTRY_TRIPLE = 3
 private const val STRING_LEN_AT = 2 // 05 kind len text
 private const val BATTERY_LEVEL_AT = 2 // 23 00 level x
+private const val MAX_PERCENT = 100
 private const val NOISE_FINAL_AT = 2 // 67/69 17 a b c d lvl
 private const val NOISE_ENABLED_AT = 3
 private const val NOISE_AMBIENT_AT = 4
@@ -86,7 +87,9 @@ sealed interface Event {
             return when (p.firstOrNull()) {
                 INIT_REPLY -> InitDone
                 INFO_REPLY -> parseInfo(p, payload)
-                BATTERY_REPLY -> p.getOrNull(BATTERY_LEVEL_AT)?.let { Battery(it) } ?: Malformed(payload)
+                BATTERY_REPLY ->
+                    p.getOrNull(BATTERY_LEVEL_AT)?.takeIf { it in 0..MAX_PERCENT }?.let { Battery(it) }
+                        ?: Malformed(payload)
                 NOISE_REPLY, NOISE_NOTIFY -> parseNoise(p, payload)
                 EQ_PRESETS_REPLY -> parsePresets(p, payload)
                 EQ_REPLY, EQ_NOTIFY -> parseEq(p, payload)

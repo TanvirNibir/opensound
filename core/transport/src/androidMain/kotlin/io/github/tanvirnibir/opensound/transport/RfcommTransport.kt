@@ -21,12 +21,16 @@ fun rfcommTransport(device: BluetoothDevice): Transport {
         object : StreamSocket {
             @Volatile private var socket: BluetoothSocket? = null
 
+            @Volatile private var closed = false
+
             // Created here, not up front: with Bluetooth off it throws IOException,
             // which SocketTransport.connect maps to CONNECT_FAILED.
             @SuppressLint("MissingPermission") // documented precondition above; callers check it
             override fun connect() {
                 val created = device.createRfcommSocketToServiceRecord(SONY_SERVICE_UUID)
                 socket = created
+                // close() may have run before `socket` was set; it couldn't close this one, so stop here.
+                if (closed) created.close()
                 created.connect()
             }
 
@@ -35,6 +39,7 @@ fun rfcommTransport(device: BluetoothDevice): Transport {
             override val outputStream get() = checkNotNull(socket) { "not connected" }.outputStream
 
             override fun close() {
+                closed = true
                 socket?.close()
             }
         }

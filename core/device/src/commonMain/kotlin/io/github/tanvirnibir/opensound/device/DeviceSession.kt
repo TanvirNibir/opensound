@@ -26,6 +26,18 @@ import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
+/** Why [DeviceSession.send] failed. */
+sealed interface DeviceError {
+    /** No link right now; the session is (re)connecting. */
+    data object NotConnected : DeviceError
+
+    /** The headset never ACKed, even after retries; the session reconnects. */
+    data object NoAck : DeviceError
+
+    /** The link dropped while the command was in flight. */
+    data object LinkLost : DeviceError
+}
+
 /** Whether the session currently has a working link. */
 enum class ConnectionState { DISCONNECTED, CONNECTING, CONNECTED }
 
@@ -58,6 +70,10 @@ private val CONNECT_QUERIES =
 private val MAX_BACKOFF = 30.seconds
 private const val BACKOFF_DOUBLINGS = 5
 
+// 1 s, 2 s, 4 s … up to 30 s; failures is at least 1 here.
+private fun backoff(failures: Int): Duration =
+    minOf(MAX_BACKOFF, 1.seconds * (1 shl (failures - 1).coerceIn(0, BACKOFF_DOUBLINGS)))
+
 /**
  * One headset connection. A single reader coroutine handles ACKs, replies and notifications;
  * commands go through a [Channel] so only one is in flight, each retried [retries] times after
@@ -73,19 +89,20 @@ class DeviceSession(
     private class Request(
         val command: Command,
     ) {
-        val done = CompletableDeferred<Boolean>()
+        val done = CompletableDeferred<DeviceError?>()
     }
 
     private val mutableState = MutableStateFlow(DeviceState())
     private val requests = Channel<Request>(Channel.UNLIMITED)
     private var job: Job? = null
+    private var failures = 0
 
     @Volatile private var current: Transport? = null
 
     /** The headset as last reported. */
     val state: StateFlow<DeviceState> = mutableState.asStateFlow()
 
-    /** Starts connecting; does nothing if already started. */
+    /** Starts connecting; does nothing if already started. Call [start] and [close] from one thread. */
     fun start() {
         if (job == null) job = scope.launch { connectForever() }
     }
@@ -97,25 +114,22 @@ class DeviceSession(
         current?.close() // a blocking connect or read ignores cancellation; closing the socket ends it
     }
 
-    /**
-     * Sends [command] after any queued ones. Returns true once the headset ACKs it; false if not
-     * connected, the link drops, or no ACK arrives after all retries.
-     */
-    suspend fun send(command: Command): Boolean {
-        if (state.value.connection != ConnectionState.CONNECTED) return false
+    /** Sends [command] after any queued ones. Returns null once the headset ACKs it, else why it failed. */
+    suspend fun send(command: Command): DeviceError? {
+        if (state.value.connection != ConnectionState.CONNECTED) return DeviceError.NotConnected
         val request = Request(command)
         requests.send(request)
+        if (job?.isActive != true) failQueued() // closed between the check above and the enqueue
         return request.done.await()
     }
 
     private suspend fun connectForever() {
-        var failures = 0
         while (true) {
             mutableState.update { it.copy(connection = ConnectionState.CONNECTING) }
-            val transport = openTransport().also { current = it }
+            var transport: Transport? = null
             try {
+                transport = openTransport().also { current = it }
                 transport.connect()
-                failures = 0
                 failQueued() // sent while disconnected; don't replay stale commands on a new link
                 mutableState.update { it.copy(connection = ConnectionState.CONNECTED, lastError = null) }
                 converse(transport)
@@ -123,7 +137,7 @@ class DeviceSession(
                 failures++
                 mutableState.update { it.copy(lastError = e.error) }
             } finally {
-                transport.close()
+                transport?.close()
                 mutableState.update { it.copy(connection = ConnectionState.DISCONNECTED) }
                 failQueued()
             }
@@ -131,14 +145,10 @@ class DeviceSession(
         }
     }
 
-    // 1 s, 2 s, 4 s … up to 30 s; failures is at least 1 here.
-    private fun backoff(failures: Int): Duration =
-        minOf(MAX_BACKOFF, 1.seconds * (1 shl (failures - 1).coerceIn(0, BACKOFF_DOUBLINGS)))
-
     private fun failQueued() {
         while (true) {
             val request = requests.tryReceive().getOrNull() ?: return
-            request.done.complete(false)
+            request.done.complete(DeviceError.NotConnected)
         }
     }
 
@@ -181,18 +191,23 @@ class DeviceSession(
         for (command in CONNECT_QUERIES) {
             if (!exchange(command)) throw TransportException(TransportError.DISCONNECTED)
         }
+        failures = 0 // only a link that completed the handshake resets the backoff
         for (request in requests) {
-            var acked = false
             try {
-                acked = exchange(request.command)
+                val acked = exchange(request.command)
+                if (acked) confirmed(request.command)
+                request.done.complete(if (acked) null else DeviceError.NoAck)
+                if (!acked) throw TransportException(TransportError.DISCONNECTED)
             } finally {
-                request.done.complete(acked)
+                request.done.complete(DeviceError.LinkLost) // no-op unless the link dropped mid-command
             }
-            if (!acked) throw TransportException(TransportError.DISCONNECTED)
-            val command = request.command
-            // The headset only ACKs a noise change; a 69 isn't guaranteed (docs/protocol-ult900n.md).
-            if (command is Command.SetNoiseControl) mutableState.update { it.copy(noise = command.state) }
         }
+    }
+
+    // State follows an ACKed command before send() returns.
+    private fun confirmed(command: Command) {
+        // The headset only ACKs a noise change; a 69 isn't guaranteed (docs/protocol-ult900n.md).
+        if (command is Command.SetNoiseControl) mutableState.update { it.copy(noise = command.state) }
     }
 
     private suspend fun read(
@@ -203,8 +218,9 @@ class DeviceSession(
         val encoder = PacketCodec()
         transport.incoming.collect { bytes ->
             for (result in decoder.decode(bytes)) {
-                // Corrupt frames get no ACK, so the headset sends them again.
-                val packet = (result as? DecodeResult.Decoded)?.packet ?: continue
+                // Corrupt frames get no ACK, so the headset sends them again. A seq other than 0/1 isn't
+                // this protocol's framing and has no valid ACK, so it is dropped too.
+                val packet = (result as? DecodeResult.Decoded)?.packet?.takeIf { it.seq in 0..1 } ?: continue
                 if (packet.type == PacketType.ACK) {
                     acks.send(packet.seq)
                 } else {

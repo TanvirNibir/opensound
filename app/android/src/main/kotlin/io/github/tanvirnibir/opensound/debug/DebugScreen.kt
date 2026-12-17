@@ -83,8 +83,9 @@ fun DebugScreen() {
                 Controls(state.eqPresetIds, onDisconnect = { session = null }) { commands ->
                     scope.launch {
                         val start = TimeSource.Monotonic.markNow()
-                        val failed = commands.count { !current.send(it) }
-                        log.add(0, "${commands.first()} ×${commands.size}: $failed failed, ${start.elapsedNow()}")
+                        val failed = commands.mapNotNull { current.send(it) }
+                        val took = start.elapsedNow()
+                        log.add(0, "${commands.first()} ×${commands.size}: ${failed.size} failed $failed, $took")
                     }
                 }
             }

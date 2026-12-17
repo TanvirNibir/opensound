@@ -40,9 +40,31 @@ A fresh reviewer found one real defect and a test gap; both are fixed:
 1. **Hang when the link goes quiet, or on `close()`.** The socket was only closed after the reader coroutine ended, but a blocking Bluetooth read only ends when the socket closes. After a command failed all retries, the session stayed CONNECTED forever. Now the transport is closed before waiting for the reader, and `close()` also closes the current socket directly. `FakeTransport` reads now ignore cancellation like a real socket, so the test catches this.
 2. **No test checked ACK seq matching, stale-ACK draining or same-seq retries.** `staleAckDoesNotConfirmNextFrameAndRetryKeepsSeq` was added. Each of the four mutations now fails a test: no early close, accept any ACK, no drain, new seq on retry.
 
+### Sourcery (PR #8)
+
+Fixed:
+
+- `send()` now returns `DeviceError?`: `null` on ACK, otherwise `NotConnected`, `NoAck` or `LinkLost`. This follows the CLAUDE.md typed-errors rule.
+- The backoff resets only after the handshake succeeds. Before, it reset as soon as the socket opened, so a link that opened and then failed retried every 1 s forever. Test: `backoffGrowsWhileHandshakeKeepsFailing`.
+- A frame with seq outside 0/1 is dropped. Before, building its ACK threw and ended the reconnect loop.
+- `SecurityException` (permission revoked) maps to `CONNECT_FAILED`.
+- `openTransport()` now runs inside the retry `try`.
+- `rfcommTransport.close()` during socket creation now closes the socket created after it.
+- A `send()` that races `close()` fails instead of waiting forever.
+- The noise state updates before `send()` returns.
+- A battery level above 100 parses as `Malformed`.
+
+Declined:
+
+- **"Correlate ACKs beyond the seq bit."** The protocol has only a 1-bit seq, so nothing more exists to match on. The drain plus the match on the expected seq is as far as the protocol allows.
+- **"Timeout the socket write."** A blocking RFCOMM write can't be cancelled. It ends when the link-supervision timeout drops the socket, or when `close()` is called.
+- **"`start()` from several threads."** It's documented to be called from one thread, the UI thread.
+- **"A 69 between the ACK and the state update."** It would need the physical button pressed within the same millisecond. The next `67`/`69` corrects it.
+- **"Command orchestration in the debug UI."** It's the debug screen. Real screens get ViewModels in Step 6.
+
 ## Tests
 
-`DeviceSessionTest` (9 tests, virtual time):
+`DeviceSessionTest` (10 tests, virtual time):
 
 - connect reads state
 - ACKed command updates state
@@ -50,6 +72,7 @@ A fresh reviewer found one real defect and a test gap; both are fixed:
 - no ACK after 2 retries → false → reconnect
 - stale and wrong ACKs ignored, retry keeps seq
 - `close()` shuts the link and stops reconnecting
+- backoff keeps growing while the handshake fails
 - notification while waiting
 - disconnect mid-command
 - 20 fast toggles

@@ -18,7 +18,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,7 +58,7 @@ class DeviceSessionTest {
     fun ackedCommandSucceedsAndUpdatesState() =
         runTest {
             val session = connected()
-            assertTrue(session.send(Command.SetNoiseControl(anc)))
+            assertNull(session.send(Command.SetNoiseControl(anc)))
             assertEquals(anc, headset.noise)
             assertEquals(anc, session.state.value.noise, "noise state follows the ACK, no 69 needed")
         }
@@ -69,7 +69,7 @@ class DeviceSessionTest {
             val session = connected()
             val start = currentTime
             transports.last().loseSends = 1
-            assertTrue(session.send(Command.GetBattery))
+            assertNull(session.send(Command.GetBattery))
             assertEquals(1000, currentTime - start)
             assertEquals(1 + 2, transports.last().sentCount(Command.GetBattery), "connect query + lost + retry")
         }
@@ -80,7 +80,7 @@ class DeviceSessionTest {
             val session = connected()
             val start = currentTime
             transports.last().loseSends = 3
-            assertFalse(session.send(Command.GetBattery))
+            assertEquals(DeviceError.NoAck, session.send(Command.GetBattery))
             assertEquals(3000, currentTime - start, "1 s timeout × 3 attempts")
             assertEquals(1 + 3, transports.first().sentCount(Command.GetBattery), "connect query + 3 attempts")
             runCurrent()
@@ -95,9 +95,9 @@ class DeviceSessionTest {
         runTest {
             val session = connected()
             val link = transports.last()
-            assertTrue(session.send(Command.GetBattery))
+            assertNull(session.send(Command.GetBattery))
             val ackForA = 1 - link.sent.last { it[1] == PacketType.DATA.toByte() }[2]
-            assertTrue(session.send(Command.GetNoiseControl))
+            assertNull(session.send(Command.GetNoiseControl))
             // A duplicate ACK for the first command arrives late; it carries the seq the third one expects.
             link.push(PacketCodec().encode(Packet(PacketType.ACK, ackForA, ByteArray(0))))
             runCurrent()
@@ -107,10 +107,22 @@ class DeviceSessionTest {
             runCurrent()
             // An ACK with the wrong seq arrives while waiting; it must not confirm the frame either.
             link.push(PacketCodec().encode(Packet(PacketType.ACK, 1 - ackForA, ByteArray(0))))
-            assertTrue(pending.await())
+            assertNull(pending.await())
             assertEquals(1000, currentTime - start, "confirmed by the retry's ACK, not a stale or wrong one")
             val frames = link.sent.filter { it.copyOfRange(7, it.size - 2).contentEquals(Command.GetEq.payload) }
             assertEquals(frames[frames.size - 2][2], frames.last()[2], "a retry resends the same seq")
+        }
+
+    @Test
+    fun backoffGrowsWhileHandshakeKeepsFailing() =
+        runTest {
+            headset.responding = false
+            DeviceSession(backgroundScope) { FakeTransport(headset).also { transports += it } }.start()
+            // Each attempt: 3 s of unACKed Init, then backoff 1 s, 2 s, 4 s (not reset by the socket opening).
+            advanceTimeBy(3000 + 1000 + 3000 + 2000 + 3000 + 4000 - 1)
+            assertEquals(3, transports.size)
+            advanceTimeBy(2)
+            assertEquals(4, transports.size)
         }
 
     @Test
@@ -136,7 +148,7 @@ class DeviceSessionTest {
             transports.last().push(headset.pressNcButton())
             runCurrent()
             assertEquals(anc, session.state.value.noise, "button notification applied mid-wait")
-            assertTrue(pending.await())
+            assertNull(pending.await())
         }
 
     @Test
@@ -147,13 +159,13 @@ class DeviceSessionTest {
             val pending = async { session.send(Command.GetBattery) }
             runCurrent()
             transports.last().drop()
-            assertFalse(pending.await())
+            assertEquals(DeviceError.LinkLost, pending.await())
             assertEquals(ConnectionState.DISCONNECTED, session.state.value.connection)
             assertEquals(TransportError.DISCONNECTED, session.state.value.lastError)
-            assertFalse(session.send(Command.GetBattery), "fails fast while disconnected")
+            assertEquals(DeviceError.NotConnected, session.send(Command.GetBattery), "fails fast while disconnected")
             advanceTimeBy(1001)
             assertEquals(ConnectionState.CONNECTED, session.state.value.connection)
-            assertTrue(session.send(Command.GetBattery))
+            assertNull(session.send(Command.GetBattery))
         }
 
     @Test
@@ -164,7 +176,7 @@ class DeviceSessionTest {
                 (1..20)
                     .map { i -> async { session.send(Command.SetNoiseControl(if (i % 2 == 0) anc else ambient)) } }
                     .awaitAll()
-            assertTrue(results.all { it })
+            assertTrue(results.all { it == null }, results.toString())
             assertEquals(anc, headset.noise)
             assertEquals(anc, session.state.value.noise)
         }
