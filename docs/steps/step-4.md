@@ -1,6 +1,6 @@
 # Step 4 — DeviceSession
 
-Status: **code done, hardware test pending** (2026-12-17)
+Status: **done** (2026-12-17)
 
 ## What was built
 
@@ -57,4 +57,10 @@ A fresh reviewer found one real defect and a test gap; both are fixed:
 ## Done when
 
 - [x] FakeTransport tests pass for ACK, timeout, retry, notification while waiting, disconnect mid-command.
-- [ ] **You test:** toggle ANC 20 times fast with no hang.
+- [x] **You test:** toggle ANC 20 times fast with no hang.
+
+## Hardware result (2026-12-17, WH-ULT900N fw 2.1.0)
+
+- Toggle ×20 run 5 times: **0 failed** every time, 2.7–7.5 s per run. Manual fast ANC/Ambient/Off taps all succeeded, and the session stayed CONNECTED with `lastError = null`.
+- From logcat, 118 data frames were sent and **none was resent**, so no retries were needed. ACK latency was 53 ms minimum, 91 ms median, 215 ms p90 and 279 ms maximum. The slow runs come from the headset's own ACK time, well under the 1 s timeout.
+- 17 unrequested `69` notifications arrived. The headset sometimes confirms a noise change, but not every time, which matches the Step 2 finding.
