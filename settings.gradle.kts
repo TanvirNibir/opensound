@@ -15,4 +15,4 @@ dependencyResolutionManagement {
     }
 }
 
-include(":core:protocol", ":app:android", ":app:desktop")
+include(":core:protocol", ":core:transport", ":app:android", ":app:desktop")
