@@ -12,12 +12,20 @@ Status: **done** (2026-12-17)
 
 `commonTest`:
 
-- `FakeHeadset`: ACKs every data frame (seq = 1 − received), replies using the captured layouts, sends `69` notifications on a final noise change, simulates the physical NC button, and goes silent when `responding = false` (for timeouts).
+- `FakeHeadset`: ACKs every data frame (seq = 1 − received), replies using the captured layouts, only ACKs noise changes (like the headset), sends `69` on demand (`notifyNoise`), simulates the physical NC button, and goes silent when `responding = false` (for timeouts).
 
 ## Fields deliberately left raw (open in the protocol doc)
 
 - EQ values stay as wire bytes (`0x0a` = 0), with no dB conversion and no Clear Bass/band names. Step 3's debug screen settles the mapping.
 - The handshake reply fields, battery trailing byte, noise byte `d` (always sent as `01`, as captured) and EQ byte 3 (sent as `02`, as captured).
+
+## Review
+
+A fresh reviewer decoded all 656 captured frames and found three issues, all fixed:
+
+1. FakeHeadset EQ replies didn't match the headset. Each `59` now carries the selected preset's captured values, custom values land on preset `a0`, and byte 3 is echoed. The test asserts the whole event.
+2. **A `69` doesn't reliably follow a `68`.** Only 5 of 44 final sets in ambient-level.txt got one. FakeHeadset now only ACKs `68`, like the headset, and `notifyNoise()` sends a `69` on demand. The protocol doc is corrected. Step 4 must treat the ACK as success and not wait for `69`.
+3. `05 03 11 01` (connect) was parsed as `Malformed`. It now comes back as `Unknown`, with a test.
 
 ## Changes to PLAN.md
 

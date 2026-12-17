@@ -2,14 +2,28 @@ package io.github.tanvirnibir.opensound.protocol
 
 /**
  * Answers commands like the WH-ULT900N in docs/captures/ult900n/: ACKs every data frame
- * (seq = 1 − received seq), replies with captured payload layouts, and notifies changes.
+ * (seq = 1 − received seq) and replies with captured payload layouts. Like the real headset it only
+ * ACKs `68` (a `69` followed just 5 of 44 final sets in ambient-level.txt); use [notifyNoise] for that.
  * Set [responding] = false to simulate a headset that stops answering (timeouts).
  */
 class FakeHeadset {
     var battery = 90
     var noise = NoiseControl(enabled = true, ambient = true, ambientLevel = 20)
     var eqPresetId = 0x14
-    var eqValues = listOf(0x0a, 0x10, 0x0e, 0x0c, 0x0d, 0x09)
+
+    // Values the headset reported for each preset in eq-presets.txt; others are flat.
+    val eqValues =
+        mutableMapOf(
+            0x00 to hexList("0a0a0a0a0a0a"),
+            0x14 to hexList("0a100e0c0d09"),
+            0x15 to hexList("0a0a0a0c1014"),
+            0x16 to hexList("110a0a0a0a0a"),
+            0x17 to hexList("000e0d0b0c00"),
+            0xa0 to hexList("070908070614"),
+            0xa1 to hexList("0a0a0a0a0a0a"),
+            0xa2 to hexList("141414141414"),
+        )
+    private var eqByte3 = 0x02
     var responding = true
 
     private val decoder = PacketCodec()
@@ -35,8 +49,11 @@ class FakeHeadset {
     /** The physical NC button: switches to ANC and notifies, as in nc-button.txt. */
     fun pressNcButton(): ByteArray {
         noise = noise.copy(enabled = true, ambient = false)
-        return send(noisePayload(0x69))
+        return notifyNoise()
     }
+
+    /** Sends the current noise control as an unrequested `69` notification. */
+    fun notifyNoise(): ByteArray = send(noisePayload(0x69))
 
     private fun reply(p: ByteArray): ByteArray? {
         val id = p[0].toInt() and 0xff
@@ -60,13 +77,19 @@ class FakeHeadset {
     }
 
     private fun setNoise(p: ByteArray): ByteArray? {
-        val final = p[2].toInt() == 1
         noise = NoiseControl(p[3].toInt() == 1, p[4].toInt() == 1, p[6].toInt())
-        return if (final) noisePayload(0x69) else null
+        return null
     }
 
     private fun setEq(p: ByteArray): ByteArray {
-        if (p.size > 5) eqValues = p.drop(5).map { it.toInt() and 0xff } else eqPresetId = p[2].toInt() and 0xff
+        eqByte3 = p[3].toInt() // echoed in the 59 reply (eq-custom.txt)
+        if (p.size > 5) {
+            // Custom values land on preset a0 (eq-custom.txt: `58 03 00 …` -> `59 03 a0 …`).
+            eqPresetId = 0xa0
+            eqValues[0xa0] = p.drop(5).map { it.toInt() and 0xff }
+        } else {
+            eqPresetId = p[2].toInt() and 0xff
+        }
         return eqPayload(0x59)
     }
 
@@ -79,8 +102,10 @@ class FakeHeadset {
     private fun noisePayload(id: Int) =
         bytes(id, 0x17, 1, if (noise.enabled) 1 else 0, if (noise.ambient) 1 else 0, 1, noise.ambientLevel)
 
-    private fun eqPayload(id: Int) =
-        bytes(id, 0x03, eqPresetId, 0x02, eqValues.size) + eqValues.map { it.toByte() }.toByteArray()
+    private fun eqPayload(id: Int): ByteArray {
+        val values = eqValues[eqPresetId] ?: hexList("0a0a0a0a0a0a")
+        return bytes(id, 0x03, eqPresetId, eqByte3, values.size) + values.map { it.toByte() }.toByteArray()
+    }
 
     private fun info(
         kind: Int,
@@ -90,4 +115,6 @@ class FakeHeadset {
     private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
 
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private fun hexList(s: String) = s.chunked(2).map { it.toInt(16) }
 }

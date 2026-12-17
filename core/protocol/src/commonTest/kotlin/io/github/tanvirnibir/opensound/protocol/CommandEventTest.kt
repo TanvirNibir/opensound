@@ -85,6 +85,7 @@ class CommandEventTest {
         assertIs<Event.Malformed>(Event.parse(hex("05010955"))) // string length past the end
         assertIs<Event.Malformed>(Event.parse(hex("5703130206"))) // EQ value count past the end
         assertIs<Event.Unknown>(Event.parse(hex("c9010c")))
+        assertIs<Event.Unknown>(Event.parse(hex("05031101"))) // connect: non-string info kind
         assertIs<Event.Unknown>(Event.parse(ByteArray(0)))
     }
 }

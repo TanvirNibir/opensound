@@ -99,14 +99,13 @@ sealed interface Event {
             p: List<Int>,
             payload: ByteArray,
         ): Event {
+            val kind = p.getOrNull(1)
+            // Other kinds aren't strings: connect.txt has `05 03 11 01`.
+            if (kind != INFO_MODEL && kind != INFO_FIRMWARE) return Unknown(payload)
             val len = p.getOrNull(STRING_LEN_AT) ?: return Malformed(payload)
             if (p.size != STRING_LEN_AT + 1 + len) return Malformed(payload)
             val text = payload.copyOfRange(STRING_LEN_AT + 1, payload.size).decodeToString()
-            return when (p[1]) {
-                INFO_MODEL -> ModelName(text)
-                INFO_FIRMWARE -> FirmwareVersion(text)
-                else -> Unknown(payload)
-            }
+            return if (kind == INFO_MODEL) ModelName(text) else FirmwareVersion(text)
         }
 
         private fun parseNoise(

@@ -40,18 +40,20 @@ class FakeHeadsetConversationTest {
         assertEquals(12, (send(Command.GetEqPresets).single() as Event.EqPresets).ids.size)
         assertEquals(listOf(Event.EqBands(listOf(400, 1000, 2500, 6300, 16000))), send(Command.GetEqBands))
 
+        // Noise control: the headset only ACKs (a 69 isn't guaranteed, see ambient-level.txt).
         val anc = NoiseControl(enabled = true, ambient = false, ambientLevel = 20)
-        assertEquals(listOf(Event.NoiseControlChanged(anc, final = true)), send(Command.SetNoiseControl(anc)))
-        // While dragging the ambient slider the headset only ACKs.
+        assertEquals(emptyList(), send(Command.SetNoiseControl(anc)))
         assertEquals(emptyList(), send(Command.SetNoiseControl(NoiseControl(true, true, 7), final = false)))
+        assertEquals(emptyList(), send(Command.SetNoiseControl(NoiseControl(true, true, 7))))
         assertEquals(
             listOf(Event.NoiseControlChanged(NoiseControl(true, true, 7), final = true)),
-            send(Command.SetNoiseControl(NoiseControl(true, true, 7))),
+            send(Command.GetNoiseControl),
         )
 
-        assertEquals(0x15, (send(Command.SetEqPreset(0x15)).single() as Event.EqChanged).presetId)
+        // EQ: each 59 carries the selected preset's own values; custom values land on a0 (eq-custom.txt).
+        assertEquals(listOf(Event.EqChanged(0x15, listOf(10, 10, 10, 12, 16, 20))), send(Command.SetEqPreset(0x15)))
         val custom = listOf(10, 10, 10, 19, 10, 10)
-        assertEquals(custom, (send(Command.SetCustomEq(custom)).single() as Event.EqChanged).values)
+        assertEquals(listOf(Event.EqChanged(0xa0, custom)), send(Command.SetCustomEq(custom)))
     }
 
     @Test
