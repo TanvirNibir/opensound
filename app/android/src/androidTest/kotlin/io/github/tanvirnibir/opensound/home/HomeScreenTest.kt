@@ -51,19 +51,19 @@ class HomeScreenTest {
 
     @Test
     fun connectedShowsHeaderBatteryAndMode() {
-        var chosen: NoiseMode? = null
-        compose.setContent { HomeScreen(HomeUiState(connected), { chosen = it }, {}, {}) }
+        var sent: HomeIntent? = null
+        compose.setContent { HomeScreen(HomeUiState(connected)) { sent = it } }
         compose.onNodeWithText("ULT WEAR").assertExists()
         compose.onNodeWithText("Battery 84%").assertExists()
         compose.onNodeWithText("Noise cancel").assertIsSelected()
         compose.onNodeWithText("Off").performClick()
-        assertEquals(NoiseMode.Off, chosen)
+        assertEquals(HomeIntent.SetNoiseMode(NoiseMode.Off), sent)
     }
 
     @Test
     fun ambientSliderIsLabelledForTalkBack() {
         val ambient = connected.copy(noise = NoiseControl(enabled = true, ambient = true, ambientLevel = 7))
-        compose.setContent { HomeScreen(HomeUiState(ambient), {}, {}, {}) }
+        compose.setContent { HomeScreen(HomeUiState(ambient)) {} }
         compose
             .onNodeWithContentDescription("Ambient sound level")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 of 20"))
@@ -72,9 +72,12 @@ class HomeScreenTest {
     @Test
     fun lostLinkAndFailedCommandAreShown() {
         val lost = DeviceState(connection = ConnectionState.DISCONNECTED, lastError = TransportError.CONNECT_FAILED)
-        compose.setContent { HomeScreen(HomeUiState(lost, DeviceError.NoAck), {}, {}, {}) }
+        var sent: HomeIntent? = null
+        compose.setContent { HomeScreen(HomeUiState(lost, DeviceError.NoAck)) { sent = it } }
         compose.onNodeWithText("Can't reach your headphones. Retrying…").assertExists()
-        compose.onNodeWithText("Your headphones didn't answer. Try again.").assertExists()
+        compose.onNodeWithText("Your headphones didn't answer.").assertExists()
+        compose.onNodeWithText("Retry").performClick()
+        assertEquals(HomeIntent.Retry, sent)
         compose.onNodeWithText("Noise cancel").assertDoesNotExist()
     }
 }

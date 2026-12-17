@@ -22,11 +22,35 @@ import kotlinx.coroutines.launch
 /** What the home screen shows. [device] is null until a headset is picked. */
 data class HomeUiState(
     val device: DeviceState? = null,
+    /** Why the last noise change failed; [HomeIntent.Retry] sends it again. */
     val error: DeviceError? = null,
 )
 
+/** What the user can do on the home screen. */
+sealed interface HomeIntent {
+    /** Remember [address] and connect to it. */
+    data class Pick(
+        val address: String,
+    ) : HomeIntent
+
+    /** Disconnect and forget the headset: back to the picker. */
+    data object Forget : HomeIntent
+
+    data class SetNoiseMode(
+        val mode: NoiseMode,
+    ) : HomeIntent
+
+    /** While the ambient slider moves; the release sends [SetNoiseMode]. */
+    data class PreviewAmbient(
+        val level: Int,
+    ) : HomeIntent
+
+    /** Send the change that failed again. */
+    data object Retry : HomeIntent
+}
+
 /**
- * Home screen state and actions. [savedAddress] is the last picked headset (reconnected on start),
+ * Reduces [HomeIntent]s to [HomeUiState]. [savedAddress] is the last picked headset (reconnected on start),
  * [save] remembers a pick (null = forget), [open] makes the link to an address.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -38,9 +62,16 @@ class HomeViewModel(
     private var session: DeviceSession? = null
     private val headset = MutableStateFlow<Headset?>(null)
     private val error = MutableStateFlow<DeviceError?>(null)
+    private var failed: HomeIntent? = null
+
+    // A noise change bound to the headset it was meant for, so a switch of headphones can't redirect it.
+    private class NoiseRequest(
+        val target: Headset,
+        val intent: HomeIntent,
+    )
 
     // Only the newest noise change matters: a slider drag must not queue twenty sends behind a slow ACK.
-    private val noiseRequests = Channel<suspend Headset.() -> DeviceError?>(Channel.CONFLATED)
+    private val noiseRequests = Channel<NoiseRequest>(Channel.CONFLATED)
 
     val state: StateFlow<HomeUiState> =
         headset
@@ -51,29 +82,34 @@ class HomeViewModel(
     init {
         savedAddress?.let(::connect)
         viewModelScope.launch {
-            for (request in noiseRequests) headset.value?.let { error.value = it.request() }
+            for (request in noiseRequests) {
+                val result =
+                    when (val intent = request.intent) {
+                        is HomeIntent.SetNoiseMode -> request.target.setNoiseMode(intent.mode)
+                        is HomeIntent.PreviewAmbient -> request.target.previewAmbientLevel(intent.level)
+                        else -> null
+                    }
+                if (request.target !== headset.value) continue // the user switched headphones meanwhile
+                error.value = result
+                failed = request.intent.takeIf { result != null }
+            }
         }
     }
 
-    /** Remembers [address] and connects to it. */
-    fun pick(address: String) {
-        save(address)
-        connect(address)
-    }
-
-    /** Disconnects and forgets the headset: back to the picker. */
-    fun forget() {
-        save(null)
-        disconnect()
-    }
-
-    fun setNoiseMode(mode: NoiseMode) {
-        noiseRequests.trySend { setNoiseMode(mode) }
-    }
-
-    /** While the ambient slider moves; finish with [setNoiseMode]. */
-    fun previewAmbientLevel(level: Int) {
-        noiseRequests.trySend { previewAmbientLevel(level) }
+    fun onIntent(intent: HomeIntent) {
+        when (intent) {
+            is HomeIntent.Pick -> {
+                save(intent.address)
+                connect(intent.address)
+            }
+            HomeIntent.Forget -> {
+                save(null)
+                disconnect()
+            }
+            is HomeIntent.SetNoiseMode, is HomeIntent.PreviewAmbient ->
+                headset.value?.let { noiseRequests.trySend(NoiseRequest(it, intent)) }
+            HomeIntent.Retry -> failed?.let(::onIntent)
+        }
     }
 
     private fun connect(address: String) {
@@ -88,6 +124,7 @@ class HomeViewModel(
         session = null
         headset.value = null
         error.value = null
+        failed = null
     }
 
     override fun onCleared() = disconnect()

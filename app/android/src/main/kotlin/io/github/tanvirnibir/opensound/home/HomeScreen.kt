@@ -65,9 +65,7 @@ fun DevicePicker(
 @Composable
 fun HomeScreen(
     ui: HomeUiState,
-    onNoiseMode: (NoiseMode) -> Unit,
-    onAmbientPreview: (Int) -> Unit,
-    onForget: () -> Unit,
+    onIntent: (HomeIntent) -> Unit,
 ) {
     val device = ui.device ?: return
     Column(screen, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -77,18 +75,20 @@ fun HomeScreen(
         if (status != null) {
             Text(status)
         } else {
-            NoiseControls(device, onNoiseMode, onAmbientPreview)
+            NoiseControls(device, onIntent)
         }
-        ui.error?.let { Text(it.message(), color = MaterialTheme.colorScheme.error) }
-        TextButton(onClick = onForget) { Text("Change headphones") }
+        ui.error?.let {
+            Text(it.message(), color = MaterialTheme.colorScheme.error)
+            Button(onClick = { onIntent(HomeIntent.Retry) }) { Text("Retry") }
+        }
+        TextButton(onClick = { onIntent(HomeIntent.Forget) }) { Text("Change headphones") }
     }
 }
 
 @Composable
 private fun NoiseControls(
     device: DeviceState,
-    onNoiseMode: (NoiseMode) -> Unit,
-    onAmbientPreview: (Int) -> Unit,
+    onIntent: (HomeIntent) -> Unit,
 ) {
     val profile = device.profile ?: return
     val mode = device.noiseMode
@@ -99,11 +99,12 @@ private fun NoiseControls(
             add("Ambient" to NoiseMode.Ambient(ambientLevel))
             add("Off" to NoiseMode.Off)
         }
+    // developer.android.com/reference/kotlin/androidx/compose/material3/package-summary#SingleChoiceSegmentedButtonRow
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         choices.forEachIndexed { i, (label, choice) ->
             SegmentedButton(
                 selected = mode != null && mode::class == choice::class,
-                onClick = { onNoiseMode(choice) },
+                onClick = { onIntent(HomeIntent.SetNoiseMode(choice)) },
                 shape = SegmentedButtonDefaults.itemShape(i, choices.size),
             ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
@@ -111,6 +112,7 @@ private fun NoiseControls(
     if (mode !is NoiseMode.Ambient) return
     var dragged by remember { mutableStateOf<Int?>(null) }
     val levels = profile.ambientLevels
+    // SliderState overload: the value/onValueChange one is deprecated in material3 1.5 (javap of 1.5.0 SliderKt).
     val slider =
         remember(levels) {
             SliderState(
@@ -128,11 +130,11 @@ private fun NoiseControls(
         onValueChange = {
             slider.value = it
             val level = it.roundToInt()
-            if (level != dragged) onAmbientPreview(level)
+            if (level != dragged) onIntent(HomeIntent.PreviewAmbient(level))
             dragged = level
         },
         onValueChangeFinished = {
-            dragged?.let { onNoiseMode(NoiseMode.Ambient(it)) }
+            dragged?.let { onIntent(HomeIntent.SetNoiseMode(NoiseMode.Ambient(it))) }
             dragged = null
         },
         modifier =
@@ -157,8 +159,8 @@ internal fun status(device: DeviceState): String? =
 private fun DeviceError.message() =
     when (this) {
         DeviceError.NotConnected -> "Not connected."
-        DeviceError.NoAck -> "Your headphones didn't answer. Try again."
+        DeviceError.NoAck -> "Your headphones didn't answer."
         DeviceError.LinkLost -> "Connection lost."
-        DeviceError.NotReady -> "Still connecting. Try again in a moment."
+        DeviceError.NotReady -> "Still connecting."
         DeviceError.UnsupportedModel -> "This model isn't supported yet."
     }

@@ -27,6 +27,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
+private const val CONNECT_FRAMES = 20
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
     private val fake = FakeHeadset()
@@ -70,7 +72,7 @@ class HomeViewModelTest {
             runCurrent()
             assertNull(vm.state.value.device, "nothing picked: the picker shows")
 
-            vm.pick("AA")
+            vm.onIntent(HomeIntent.Pick("AA"))
             runCurrent()
             assertEquals(listOf<String?>("AA"), saved)
             assertEquals("AA", links.single().first)
@@ -119,7 +121,7 @@ class HomeViewModelTest {
         vmTest {
             val vm = viewModel("AA")
             runCurrent()
-            vm.setNoiseMode(NoiseMode.Off)
+            vm.onIntent(HomeIntent.SetNoiseMode(NoiseMode.Off))
             runCurrent()
             assertEquals(NoiseControl(enabled = false, ambient = true, ambientLevel = 20), fake.noise)
             assertEquals(
@@ -139,8 +141,8 @@ class HomeViewModelTest {
                 links
                     .single()
                     .second.sent.size
-            (19 downTo 5).forEach(vm::previewAmbientLevel) // a fast drag, faster than the ACKs
-            vm.setNoiseMode(NoiseMode.Ambient(5))
+            (19 downTo 5).forEach { vm.onIntent(HomeIntent.PreviewAmbient(it)) } // a fast drag, faster than the ACKs
+            vm.onIntent(HomeIntent.SetNoiseMode(NoiseMode.Ambient(5)))
             advanceTimeBy(1.seconds) // well inside the ACK timeout: no retries
             runCurrent()
             assertEquals(NoiseControl(enabled = true, ambient = true, ambientLevel = 5), fake.noise)
@@ -163,10 +165,42 @@ class HomeViewModelTest {
             val vm = viewModel("AA")
             runCurrent()
             fake.responding = false
-            vm.setNoiseMode(NoiseMode.Anc)
+            vm.onIntent(HomeIntent.SetNoiseMode(NoiseMode.Anc))
             advanceTimeBy(5.seconds) // 1 s ACK timeout × 3 tries; not idle: the session keeps reconnecting
             runCurrent()
             assertTrue(vm.state.value.error != null, "error shown")
+
+            fake.responding = true
+            advanceTimeBy(35.seconds) // longest reconnect backoff is 30 s
+            runCurrent()
+            assertEquals(
+                ConnectionState.CONNECTED,
+                vm.state.value.device
+                    ?.connection,
+            )
+            vm.onIntent(HomeIntent.Retry)
+            runCurrent()
+            assertNull(vm.state.value.error, "retry succeeded")
+            assertEquals(
+                NoiseMode.Anc,
+                vm.state.value.device
+                    ?.noiseMode,
+            )
+        }
+
+    @Test
+    fun aChangeQueuedForOldHeadphonesNeverReachesNewOnes() =
+        vmTest {
+            val vm = viewModel("AA")
+            runCurrent()
+            vm.onIntent(HomeIntent.SetNoiseMode(NoiseMode.Off))
+            vm.onIntent(HomeIntent.Pick("BB")) // before the worker picks the change up
+            runCurrent()
+            val (address, link) = links.last()
+            assertEquals("BB", address)
+            assertEquals(NoiseControl(enabled = true, ambient = true, ambientLevel = 20), fake.noise, "not turned off")
+            assertTrue(link.sent.size <= CONNECT_FRAMES, "only the connect queries went to BB")
+            assertNull(vm.state.value.error)
         }
 
     @Test
@@ -174,7 +208,7 @@ class HomeViewModelTest {
         vmTest {
             val vm = viewModel("AA")
             runCurrent()
-            vm.forget()
+            vm.onIntent(HomeIntent.Forget)
             runCurrent()
             assertNull(vm.state.value.device)
             assertEquals(listOf<String?>(null), saved)
