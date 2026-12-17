@@ -2,6 +2,9 @@ package io.github.tanvirnibir.opensound.device
 
 import io.github.tanvirnibir.opensound.protocol.Command
 import io.github.tanvirnibir.opensound.protocol.NoiseControl
+import io.github.tanvirnibir.opensound.protocol.Packet
+import io.github.tanvirnibir.opensound.protocol.PacketCodec
+import io.github.tanvirnibir.opensound.protocol.PacketType
 import io.github.tanvirnibir.opensound.testing.FakeHeadset
 import io.github.tanvirnibir.opensound.testing.FakeTransport
 import io.github.tanvirnibir.opensound.transport.TransportError
@@ -85,6 +88,41 @@ class DeviceSessionTest {
             advanceTimeBy(1001)
             assertEquals(2, transports.size)
             assertEquals(ConnectionState.CONNECTED, session.state.value.connection)
+        }
+
+    @Test
+    fun staleAckDoesNotConfirmNextFrameAndRetryKeepsSeq() =
+        runTest {
+            val session = connected()
+            val link = transports.last()
+            assertTrue(session.send(Command.GetBattery))
+            val ackForA = 1 - link.sent.last { it[1] == PacketType.DATA.toByte() }[2]
+            assertTrue(session.send(Command.GetNoiseControl))
+            // A duplicate ACK for the first command arrives late; it carries the seq the third one expects.
+            link.push(PacketCodec().encode(Packet(PacketType.ACK, ackForA, ByteArray(0))))
+            runCurrent()
+            link.loseSends = 1
+            val start = currentTime
+            val pending = async { session.send(Command.GetEq) }
+            runCurrent()
+            // An ACK with the wrong seq arrives while waiting; it must not confirm the frame either.
+            link.push(PacketCodec().encode(Packet(PacketType.ACK, 1 - ackForA, ByteArray(0))))
+            assertTrue(pending.await())
+            assertEquals(1000, currentTime - start, "confirmed by the retry's ACK, not a stale or wrong one")
+            val frames = link.sent.filter { it.copyOfRange(7, it.size - 2).contentEquals(Command.GetEq.payload) }
+            assertEquals(frames[frames.size - 2][2], frames.last()[2], "a retry resends the same seq")
+        }
+
+    @Test
+    fun closeShutsTheLinkAndStopsReconnecting() =
+        runTest {
+            val session = connected()
+            session.close()
+            runCurrent()
+            assertTrue(transports.single().closed)
+            assertEquals(ConnectionState.DISCONNECTED, session.state.value.connection)
+            advanceTimeBy(60_000)
+            assertEquals(1, transports.size)
         }
 
     @Test

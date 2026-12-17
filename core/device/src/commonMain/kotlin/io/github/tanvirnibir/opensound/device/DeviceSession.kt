@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -79,6 +80,8 @@ class DeviceSession(
     private val requests = Channel<Request>(Channel.UNLIMITED)
     private var job: Job? = null
 
+    @Volatile private var current: Transport? = null
+
     /** The headset as last reported. */
     val state: StateFlow<DeviceState> = mutableState.asStateFlow()
 
@@ -91,6 +94,7 @@ class DeviceSession(
     fun close() {
         job?.cancel()
         job = null
+        current?.close() // a blocking connect or read ignores cancellation; closing the socket ends it
     }
 
     /**
@@ -108,7 +112,7 @@ class DeviceSession(
         var failures = 0
         while (true) {
             mutableState.update { it.copy(connection = ConnectionState.CONNECTING) }
-            val transport = openTransport()
+            val transport = openTransport().also { current = it }
             try {
                 transport.connect()
                 failures = 0
@@ -144,40 +148,52 @@ class DeviceSession(
             val codec = PacketCodec()
             val acks = Channel<Int>(Channel.UNLIMITED)
             launch { read(transport, acks) }
-
-            var seq = 0
-
-            suspend fun exchange(command: Command): Boolean {
-                val frame = codec.encode(Packet(PacketType.DATA, seq, command.payload))
-                repeat(1 + retries) {
-                    // Drop late ACKs of an earlier retry so they can't confirm this frame.
-                    while (acks.tryReceive().isSuccess) continue
-                    transport.send(frame)
-                    val acked = withTimeoutOrNull(ackTimeout) { while (acks.receive() != 1 - seq) continue }
-                    if (acked != null) {
-                        seq = 1 - seq
-                        return true
-                    }
-                }
-                return false
-            }
-
-            for (command in CONNECT_QUERIES) {
-                if (!exchange(command)) throw TransportException(TransportError.DISCONNECTED)
-            }
-            for (request in requests) {
-                var acked = false
-                try {
-                    acked = exchange(request.command)
-                } finally {
-                    request.done.complete(acked)
-                }
-                if (!acked) throw TransportException(TransportError.DISCONNECTED)
-                val command = request.command
-                // The headset only ACKs a noise change; a 69 isn't guaranteed (docs/protocol-ult900n.md).
-                if (command is Command.SetNoiseControl) mutableState.update { it.copy(noise = command.state) }
+            // Close before coroutineScope waits for the reader: a blocking read only ends when the socket closes.
+            try {
+                talk(transport, codec, acks)
+            } finally {
+                transport.close()
             }
         }
+
+    private suspend fun talk(
+        transport: Transport,
+        codec: PacketCodec,
+        acks: Channel<Int>,
+    ) {
+        var seq = 0
+
+        suspend fun exchange(command: Command): Boolean {
+            val frame = codec.encode(Packet(PacketType.DATA, seq, command.payload))
+            repeat(1 + retries) {
+                // Drop late ACKs left from earlier frames so they can't confirm this one.
+                while (acks.tryReceive().isSuccess) continue
+                transport.send(frame)
+                val acked = withTimeoutOrNull(ackTimeout) { while (acks.receive() != 1 - seq) continue }
+                if (acked != null) {
+                    seq = 1 - seq
+                    return true
+                }
+            }
+            return false
+        }
+
+        for (command in CONNECT_QUERIES) {
+            if (!exchange(command)) throw TransportException(TransportError.DISCONNECTED)
+        }
+        for (request in requests) {
+            var acked = false
+            try {
+                acked = exchange(request.command)
+            } finally {
+                request.done.complete(acked)
+            }
+            if (!acked) throw TransportException(TransportError.DISCONNECTED)
+            val command = request.command
+            // The headset only ACKs a noise change; a 69 isn't guaranteed (docs/protocol-ult900n.md).
+            if (command is Command.SetNoiseControl) mutableState.update { it.copy(noise = command.state) }
+        }
+    }
 
     private suspend fun read(
         transport: Transport,
