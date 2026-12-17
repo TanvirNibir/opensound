@@ -60,7 +60,7 @@ Declined:
 - **"Timeout the socket write."** A blocking RFCOMM write can't be cancelled. It ends when the link-supervision timeout drops the socket, or when `close()` is called.
 - **"`start()` from several threads."** It's documented to be called from one thread, the UI thread.
 - **"A 69 between the ACK and the state update."** It would need the physical button pressed within the same millisecond. The next `67`/`69` corrects it.
-- **"Command orchestration in the debug UI."** It's the debug screen. Real screens get ViewModels in Step 6.
+- **"Command orchestration in the debug UI" and "no Compose test for it."** It's the temporary debug screen. Step 6's real screens get a ViewModel and a Compose test against FakeHeadset.
 
 ## Tests
 
@@ -86,4 +86,5 @@ Declined:
 
 - Toggle ×20 run 5 times: **0 failed** every time, 2.7–7.5 s per run. Manual fast ANC/Ambient/Off taps all succeeded, and the session stayed CONNECTED with `lastError = null`.
 - From logcat, 118 data frames were sent and **none was resent**, so no retries were needed. ACK latency was 53 ms minimum, 91 ms median, 215 ms p90 and 279 ms maximum. The slow runs come from the headset's own ACK time, well under the 1 s timeout.
+- After the Sourcery fixes, rerun by tapping the phone over adb: Toggle ×20 three times, **0 failed** (2.3–3.5 s each). Then Disconnect, Connect again, and Battery succeeded in 183 ms.
 - 17 unrequested `69` notifications arrived. The headset sometimes confirms a noise change, but not every time, which matches the Step 2 finding.
