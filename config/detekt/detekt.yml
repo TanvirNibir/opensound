@@ -1,4 +1,9 @@
 # Only overrides of detekt's defaults (buildUponDefaultConfig = true).
+naming:
+  FunctionNaming:
+    # Compose convention: @Composable functions are PascalCase.
+    ignoreAnnotated: ['Composable']
+
 style:
   ReturnCount:
     # Validation reads best as a chain of early returns (e.g. PacketCodec.parse).

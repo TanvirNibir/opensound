@@ -28,6 +28,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:protocol"))
+    implementation(project(":core:transport"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.compose.material3)
 }
