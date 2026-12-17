@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tanvirnibir.opensound.device.ConnectionState
 import io.github.tanvirnibir.opensound.device.DeviceError
@@ -45,7 +48,7 @@ fun DevicePicker(
     onAllow: () -> Unit,
     onPick: (address: String) -> Unit,
 ) {
-    Column(screen, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(screen.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Choose your headphones", style = MaterialTheme.typography.headlineSmall)
         when {
             !granted -> Button(onClick = onAllow) { Text("Allow nearby devices") }
@@ -92,7 +95,7 @@ private fun NoiseControls(
     val ambientLevel = (mode as? NoiseMode.Ambient)?.level ?: device.noise?.ambientLevel ?: profile.ambientLevels.last
     val choices =
         buildList {
-            if (profile.hasAnc) add("Noise cancelling" to NoiseMode.Anc)
+            if (profile.hasAnc) add("Noise cancel" to NoiseMode.Anc)
             add("Ambient" to NoiseMode.Ambient(ambientLevel))
             add("Off" to NoiseMode.Off)
         }
@@ -102,7 +105,7 @@ private fun NoiseControls(
                 selected = mode != null && mode::class == choice::class,
                 onClick = { onNoiseMode(choice) },
                 shape = SegmentedButtonDefaults.itemShape(i, choices.size),
-            ) { Text(label) }
+            ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
     if (mode !is NoiseMode.Ambient) return

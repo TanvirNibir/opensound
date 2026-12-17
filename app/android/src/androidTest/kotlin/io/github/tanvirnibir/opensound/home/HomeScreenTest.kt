@@ -55,7 +55,7 @@ class HomeScreenTest {
         compose.setContent { HomeScreen(HomeUiState(connected), { chosen = it }, {}, {}) }
         compose.onNodeWithText("ULT WEAR").assertExists()
         compose.onNodeWithText("Battery 84%").assertExists()
-        compose.onNodeWithText("Noise cancelling").assertIsSelected()
+        compose.onNodeWithText("Noise cancel").assertIsSelected()
         compose.onNodeWithText("Off").performClick()
         assertEquals(NoiseMode.Off, chosen)
     }
@@ -75,6 +75,6 @@ class HomeScreenTest {
         compose.setContent { HomeScreen(HomeUiState(lost, DeviceError.NoAck), {}, {}, {}) }
         compose.onNodeWithText("Can't reach your headphones. Retrying…").assertExists()
         compose.onNodeWithText("Your headphones didn't answer. Try again.").assertExists()
-        compose.onNodeWithText("Noise cancelling").assertDoesNotExist()
+        compose.onNodeWithText("Noise cancel").assertDoesNotExist()
     }
 }

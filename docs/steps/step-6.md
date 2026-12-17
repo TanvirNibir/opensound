@@ -1,6 +1,6 @@
 # Step 6 — Android home screen
 
-Status: **built** (2026-12-18), hardware test pending
+Status: **done** (2026-12-18), hardware test passed
 
 ## What was built
 
@@ -46,9 +46,14 @@ Status: **built** (2026-12-18), hardware test pending
   - slider TalkBack labels
   - lost-link and command-error text
 
-## Hardware test (you)
+## Hardware test (2026-12-18, WH-ULT900N, OnePlus CPH2709)
 
-1. Install, open, allow nearby devices, pick the WH-ULT900N.
-2. Press the physical NC button a few times. The selected mode in the app should follow within 1 s.
-3. Drag the ambient slider; the level should change while dragging and stay after release.
-4. Kill and reopen the app. It should reconnect without the picker.
+- **Picker:** listed 9 paired devices. Picking ULT WEAR connected it: battery 43%, Noise cancelling selected, dark dynamic theme.
+- **Physical NC button:** each press arrives as an unsolicited `69` (NC ↔ ambient). The app's selected mode followed every press; the state updates on the frame itself, with no polling. Fixture: `docs/captures/ult900n/nc-button-step6.txt`.
+- **Slider:** one drag sent previews 19 → 11 → 7 → 6, skipping stale levels, then stored 6.
+- **App mode taps:** ACK in 100–250 ms on a quiet link.
+- **Reopen:** reconnected without the picker in about 1 s.
+- **After a reinstall killed the old link:** the headset answered slowly (over 1 s per message) for about 15 s. The session retried and recovered on its own.
+- **Fixes from the test:**
+  - The picker now scrolls (a long paired list was cut off).
+  - "Noise cancelling" became "Noise cancel" so it fits on one line.
