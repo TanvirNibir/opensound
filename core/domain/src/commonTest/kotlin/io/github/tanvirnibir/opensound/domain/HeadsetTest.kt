@@ -47,6 +47,11 @@ class HeadsetTest {
             assertEquals(NoiseMode.Anc, headset.state.value.noiseMode)
 
             assertNull(headset.setNoiseMode(NoiseMode.Ambient(20)))
+            assertEquals(
+                NoiseControl(enabled = true, ambient = true, ambientLevel = 20),
+                fake.noise,
+                "level on the wire",
+            )
             assertEquals(NoiseMode.Ambient(20), headset.state.value.noiseMode)
         }
 

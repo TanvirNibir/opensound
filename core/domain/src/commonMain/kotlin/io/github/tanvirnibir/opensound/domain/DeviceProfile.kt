@@ -6,12 +6,15 @@ import io.github.tanvirnibir.opensound.device.DeviceState
 data class DeviceProfile(
     /** Model name the headset reports (`05 01`). */
     val model: String,
+    /** Whether the model has active noise cancelling. */
     val hasAnc: Boolean,
+    /** Ambient sound levels the headset accepts (`lvl` byte of `68`/`69`). */
     val ambientLevels: IntRange,
     /** EQ values per curve (`59` count byte); which one is Clear Bass is still open (protocol doc). */
     val eqValueCount: Int,
     /** Wire range of one EQ value; the middle is 0 dB. */
     val eqValueRange: IntRange,
+    /** Whether the model has head tracking (spatial audio); none of the supported models do yet. */
     val hasHeadTracking: Boolean,
 ) {
     companion object {

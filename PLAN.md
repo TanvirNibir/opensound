@@ -268,7 +268,7 @@ Steps 0–12 deliver v1.0 in about 12 weeks; steps 13–15 are v2. One step per 
 
 ### Step 5 — Domain, data, DI (week 4)
 
-- Use cases (ObserveDevice, SetNoiseMode, SetEq, GetDeviceInfo), `DeviceProfile` capabilities, DataStore for last device and EQ presets, Koin modules.
+- `Headset` facade (noise mode, ambient preview, EQ preset/custom) over `DeviceSession`, `NoiseMode` mapping, `DeviceProfile` capabilities. Done as one facade instead of four use-case classes; DataStore moved to Steps 6/7 and Koin deferred until manual wiring hurts (docs/steps/step-5.md).
 - **Done when:** use case tests pass; no platform import in `core/domain`.
 
 ### Step 6 — Android home screen (weeks 4–5)
