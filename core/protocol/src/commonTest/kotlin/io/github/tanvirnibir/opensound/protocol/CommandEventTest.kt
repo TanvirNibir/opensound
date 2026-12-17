@@ -81,6 +81,7 @@ class CommandEventTest {
     @Test
     fun reportsMalformedAndUnknownPayloads() {
         assertIs<Event.Malformed>(Event.parse(hex("23"))) // battery reply without level
+        assertIs<Event.Malformed>(Event.parse(hex("23006500"))) // battery above 100 %
         assertIs<Event.Malformed>(Event.parse(hex("691701"))) // short noise notification
         assertIs<Event.Malformed>(Event.parse(hex("05010955"))) // string length past the end
         assertIs<Event.Malformed>(Event.parse(hex("5703130206"))) // EQ value count past the end

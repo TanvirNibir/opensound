@@ -43,6 +43,9 @@ class SocketTransport(
                 log("connected")
             } catch (e: IOException) {
                 throw TransportException(TransportError.CONNECT_FAILED, e)
+            } catch (e: SecurityException) {
+                // BLUETOOTH_CONNECT missing or revoked
+                throw TransportException(TransportError.CONNECT_FAILED, e)
             }
         }
 

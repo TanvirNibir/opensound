@@ -1,5 +1,12 @@
-package io.github.tanvirnibir.opensound.protocol
+package io.github.tanvirnibir.opensound.testing
 
+import io.github.tanvirnibir.opensound.protocol.Command
+import io.github.tanvirnibir.opensound.protocol.DecodeResult
+import io.github.tanvirnibir.opensound.protocol.Event
+import io.github.tanvirnibir.opensound.protocol.NoiseControl
+import io.github.tanvirnibir.opensound.protocol.Packet
+import io.github.tanvirnibir.opensound.protocol.PacketCodec
+import io.github.tanvirnibir.opensound.protocol.PacketType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
