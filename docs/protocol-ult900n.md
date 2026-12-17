@@ -40,14 +40,14 @@ Payloads are shown without the frame wrapper.
 | `04 03` → `05 03 11 01` | | Open (series / colour?) | connect |
 | `22 00` → `23 00 5a 00` | | Battery: `0x5a` = 90 %. Trailing byte open (charging flag?) | battery |
 | `66 17` → `67 17 a b c d lvl` | `67 17 01 01 01 01 14` | Read noise control state (same layout as `68`) | read-state |
-| `68 17 a b c d lvl` | see below | Set noise control (phone → headset); headset ACKs, and confirms with `69` once the value is final | anc-on, ambient-on, ambient-level, nc-off |
+| `68 17 a b c d lvl` | see below | Set noise control (phone → headset); headset ACKs. A `69` notification *may* follow but isn't guaranteed: only 5 of 44 final sets in ambient-level.txt got one. Don't wait for it. | anc-on, ambient-on, ambient-level, nc-off |
 | `69 17 a b c d lvl` | | Noise control changed (headset → phone), also after the physical button | anc-on, nc-button |
 | `50 03 01` → `51 03 06 15 0a 0c (id 00)×12` | `51 03 … 00 00 10 00 11 00 … a2 00` | EQ preset ids the headset supports: `00 10 11 12 13 14 15 16 17 a0 a1 a2` (count `0x0c`; `06 15 0a` open) | eq-preset-list |
 | `56 03` → `57 03 …` | `57 03 13 02 06 01 07 09 07 05 02` | Read EQ. Fields open. | read-state |
 | `5a 03` → `5b 03 …` | `… 01 90 01 03 e8 01 09 c4 01 18 9c 01 3e 80` | EQ band centre frequencies, 16-bit big-endian: 400, 1000, 2500, 6300, 16000 Hz (5 bands) | read-state |
 | `58 03 id 02 00` | `58 03 14 02 00` | Select EQ preset `id` | eq-presets |
 | `59 03 id 02 06 v0…v5` | `59 03 14 02 06 0a 10 0e 0c 0d 09` | EQ changed: preset `id` and 6 values, `0x0a` = 0 (all `0x0a` for preset `00`) | eq-presets |
-| `58 03 00 02 06 v0…v5` | `… 0a 0a 0a 08 0a 0a` | Set custom EQ values | eq-custom |
+| `58 03 00 02 06 v0…v5` | `… 0a 0a 0a 08 0a 0a` | Set custom EQ values; the `59` reply reports preset `a0` and echoes byte 3 | eq-custom |
 
 ### Noise control fields (`68`/`69`/`67`, after `17`)
 
