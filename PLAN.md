@@ -275,6 +275,7 @@ Steps 0–12 deliver v1.0 in about 12 weeks; steps 13–15 are v2. One step per 
 
 - MVI home: device header, battery, noise control segmented button, ambient slider. Device picker on first run. Material 3, dynamic color, dark mode.
 - Empty, connecting, error and disconnected states; TalkBack labels.
+- Built with SharedPreferences for the last device, no Turbine, light MVI; UI tests instrumented, not in CI (docs/steps/step-6.md).
 - **Done when:** ViewModel Turbine tests and Compose UI tests against FakeHeadset pass. **You test:** pressing the physical NC button updates the app within 1 s.
 
 ### Step 7 — EQ screen (week 6)
